@@ -61,6 +61,7 @@ const STAYS = {
     const ok=res.filter(r=>r.status==='fulfilled');
     if(!ok.length) throw res[0].reason;                                 // one source failing is fine, both is an error
     const list=this.merge(...ok.map(r=>r.value));
+    if(svc.serp&&document.body) QUOTA.refresh();   // one Google Hotels search came off the month
     if(ok.length===res.length||list.length) H.save(ck,{t:Date.now(),list});
     return list;
   },

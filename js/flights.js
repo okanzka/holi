@@ -389,7 +389,7 @@ function liveSetup(c){
     let html;
     try{ const r=await NET.json('/flights/live?'+new URLSearchParams({from:T.from,to:T.to,dep:c.ds,ret:c.rs||'',adults:pax(),currency:T.currency}),{},35000);
       if(!r.ok||!r.data||!r.data.ok) throw Object.assign(new Error((r.data&&r.data.error)||'HTTP '+r.status),{status:r.status});
-      liveRes[k]=r.data; html=liveHtml(r.data); liveQuota();
+      liveRes[k]=r.data; html=liveHtml(r.data); liveQuota(); QUOTA.refresh();
     }catch(e){
       html=`<div class="empty">${location.protocol==='about:'?'Live prices for all airlines work only on the computer running start.bat.'
         :e.status===404?'Close the start.bat window and open it again to turn on live prices.'

@@ -688,6 +688,15 @@ html[data-theme="dark"] .theme-btn .sun{transform:rotate(90deg) scale(.6);opacit
 html[data-theme="dark"] .theme-btn .moon{transform:none;opacity:1}
 @media (max-width:560px){.theme-btn{width:32px;height:32px;margin-left:2px;flex:none}}
 
+/* ---------- API quota badge, far right of the nav ---------- */
+.quota{flex:none;margin-left:4px;padding:4px 10px;border-radius:999px;background:var(--sand-2);color:var(--ink-soft);
+  font-size:.75rem;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums;cursor:default}
+.quota .q-short{display:none}
+.nav:not(.scrolled) .quota{background:rgba(255,255,255,.16);color:#fff}
+@media (max-width:900px){.quota .q-long{display:none}.quota .q-short{display:inline}}
+/* phones: no room left in the bar, so it hangs just under it on the right */
+@media (max-width:560px){.nav .wrap{position:relative}.quota{position:absolute;top:calc(100% + 6px);right:16px;margin:0;padding:3px 9px;font-size:.7rem}}
+
 /* ---------- nav over the hero: clear glass on the photo, frosted once you scroll past ---------- */
 .nav{margin-bottom:-56px;transition:background-color .35s ease,box-shadow .35s ease}
 .nav:not(.scrolled){background:linear-gradient(180deg,rgba(6,22,40,.35),rgba(6,22,40,.08));box-shadow:none;
