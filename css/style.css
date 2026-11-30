@@ -132,7 +132,7 @@ main{position:relative;z-index:3}
 .sub{color:var(--ink-soft);margin:-4px 0 18px;font-size:.95rem}
 .grid{display:grid;gap:14px}
 .g-search{grid-template-columns:repeat(12,1fr)}
-.span-5{grid-column:span 5}.span-8{grid-column:span 8}
+.span-8{grid-column:span 8}
 .span-2{grid-column:span 2}.span-3{grid-column:span 3}.span-4{grid-column:span 4}.span-6{grid-column:span 6}.span-12{grid-column:span 12}
 .g-end{grid-column:-3/-1}   /* a Search button: always the last two columns of its row, whatever the fields before it */
 /* flights form: rows that close up around the fields a tab hides (no holes, nothing pushed to a stray line) */
@@ -290,7 +290,7 @@ footer .s{font:700 1.3rem/1.4 var(--font-d);letter-spacing:-.03em;color:#fff}
 
 @media (max-width:900px){
   .g-search{grid-template-columns:repeat(6,1fr)}
-  .span-2,.span-3,.span-4,.span-5{grid-column:span 3}
+  .span-2,.span-3,.span-4{grid-column:span 3}
   .span-6,.span-12{grid-column:span 6}
   /* tablet: places two to a line, the two dates together on the next */
   .frow .w-place,.frow .w-from{flex-basis:260px}
