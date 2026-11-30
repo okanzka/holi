@@ -384,6 +384,7 @@ function decorateHero(){
   const page=document.body.dataset.page;
   document.querySelectorAll('.nav a.link').forEach(a=>{ if(a.dataset.page===page){ a.classList.add('active'); a.setAttribute('aria-current','page'); } });
   themeButton();
+  QUOTA.show(page);
   // the nav is clear glass over the hero and frosts once the hero has scrolled away under it
   const nav=document.querySelector('.nav'), hero=document.querySelector('.hero');
   if(nav){
@@ -391,6 +392,33 @@ function decorateHero(){
     window.addEventListener('scroll',set,{passive:true}); window.addEventListener('resize',set); set();
   }
 }
+
+/* Nav badge, far right: how much of this tab's API quota is used. Only SerpApi (live Google Flights,
+   Google Hotels) is metered, per month; every other API the site uses is free and keyless. */
+const QUOTA = {
+  PAGES:{flights:'serp',hotels:'serp',bus:'free',train:'free',things:'free'},
+  text(u){ return u?`Used: ${u.used} from ${u.limit}/Month`:'Unlimited'; },
+  short(u){ return u?`${u.used}/${u.limit}`:'Unlimited'; },
+  /* {used,limit}, null = unlimited (free API, or no key/server so SerpApi never runs), undefined = cannot tell */
+  async usage(api){
+    if(api!=='serp') return null;
+    let r; try{ r=await NET.json('/serpapi/usage',{},8000); }catch(e){ return null; }
+    const d=r.data||{};
+    if(r.ok&&d.ok&&d.limit!=null) return {used:d.used!=null?d.used:d.limit-(d.left||0),limit:d.limit};
+    return r.status===503?null:undefined;
+  },
+  async show(page){
+    const api=this.PAGES[page], wrap=document.querySelector('.nav .wrap'); if(!api||!wrap) return;
+    let el=wrap.querySelector('.quota');
+    if(!el){ el=document.createElement('span'); el.className='quota hidden'; wrap.appendChild(el); }
+    const u=await this.usage(api);
+    if(u===undefined){ el.classList.add('hidden'); return; }
+    el.innerHTML=`<span class="q-long">${this.text(u)}</span><span class="q-short">${this.short(u)}</span>`;
+    el.title=api==='serp'?(u?'SerpApi searches used this month (live Google Flights and Google Hotels)':'Live search is off: only free APIs run here'):'This tab only uses free APIs';
+    el.classList.remove('hidden');
+  },
+  refresh(){ return this.show(document.body.dataset.page); },
+};
 
 /* Light by default; the sun/moon button in the nav switches, and the choice is remembered.
    The switch cross-fades (View Transitions where supported) so the brightness never jumps. */
