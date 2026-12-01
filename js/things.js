@@ -2,7 +2,9 @@
    Top 10 sights for every city of the trip. Free, no key, straight from the browser:
    Wikipedia finds the articles around the city centre (five points, so big cities are covered too),
    Wikidata keeps the ones that are sights (museums, castles, churches, parks…) and ranks them by how many
-   Wikipedia languages write about them, a good stand-in for "most famous". Kept for a week on this device. */
+   Wikipedia languages write about them, a good stand-in for "most famous". Kept for a week on this device.
+   When Wikidata is busy, OpenStreetMap (Overpass) is asked instead: tagged sights ranked by how many languages
+   name them there; that list is not kept, so Wikidata is tried again next time. */
 const THINGS = {
   KEY:'thingsCities', TTL:7*864e5, N:10,
   WP:'https://en.wikipedia.org/w/api.php', SPARQL:'https://query.wikidata.org/sparql',
@@ -38,6 +40,26 @@ const THINGS = {
       if(/^Q\d+$/.test(id)&&(!best.has(id)||best.get(id)<l)) best.set(id,l); });
     return [...best].map(([id,links])=>({id,links})).sort((a,b)=>b.links-a.links).slice(0,n);
   },
+  /* Overpass servers, tried in order (the main one is often full) */
+  OSM:['https://overpass-api.de/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.private.coffee/api/interpreter'],
+  osmQuery(lat,lon){
+    return `[out:json][timeout:25];nwr(around:10000,${lat},${lon})[wikidata][~"^(tourism|historic)$"~"^(museum|attraction|gallery|viewpoint|castle|monument|palace|fort|archaeological_site|memorial|ruins|city_gate|zoo|theme_park|aquarium)$"];out tags 300;`;
+  },
+  /* Overpass elements -> [{id, links}] like rank(); fame = how many languages name the place in OpenStreetMap */
+  osmRank(els,n=this.N){
+    return this.rank((els||[]).map(e=>{ const t=(e&&e.tags)||{};
+      return {item:{value:String(t.wikidata||'')},links:{value:String(Object.keys(t).filter(k=>k.startsWith('name:')).length)}}; }),n);
+  },
+  /* -> Overpass elements, or null when every server is busy */
+  async osm(lat,lon,signal){
+    for(const u of this.OSM){
+      try{ const r=await NET.json(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+          body:new URLSearchParams({data:this.osmQuery(lat,lon)}),signal},25000);
+        if(r.ok&&r.data&&Array.isArray(r.data.elements)) return r.data.elements; }
+      catch(e){ if(signal&&signal.aborted) throw e; }
+    }
+    return null;
+  },
   wp(p,signal){ return NET.json(this.WP+'?'+new URLSearchParams({format:'json',formatversion:'2',origin:'*',...p}),{signal},15000).then(r=>{ if(!r.ok||!r.data) throw new Error('Wikipedia is not answering'); return r.data; }); },
 
   /* -> [{title, desc, img, url, map, links}] (empty when the city has no sights we know of) */
@@ -52,9 +74,15 @@ const THINGS = {
     const title=new Map(); pages.forEach(p=>{ const q=p.pageprops&&p.pageprops.wikibase_item; if(q&&!title.has(q)) title.set(q,p.title); });
     if(!title.size) return [];
     const s=await NET.json(this.SPARQL,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
-      body:new URLSearchParams({query:this.query([...title.keys()]),format:'json'}),signal},30000);
-    if(!s.ok||!s.data) throw new Error('Wikidata is busy, try again in a minute');
-    const top=this.rank(s.data.results&&s.data.results.bindings);
+      body:new URLSearchParams({query:this.query([...title.keys()]),format:'json'}),signal},30000)
+      .catch(e=>{ if(signal&&signal.aborted) throw e; return {ok:false}; });
+    let top, fallback=false;
+    if(s.ok&&s.data) top=this.rank(s.data.results&&s.data.results.bindings);
+    else {
+      const els=await this.osm(c.lat,c.lon,signal);
+      if(!els) throw new Error('Wikidata is busy, try again in a minute');
+      top=this.osmRank(els.filter(e=>e&&e.tags&&title.has(e.tags.wikidata))); fallback=true;
+    }
     if(!top.length) return [];
     const d=await this.wp({action:'query',titles:top.map(x=>title.get(x.id)).join('|'),prop:'pageimages|description|coordinates',
       piprop:'thumbnail',pithumbsize:'480',pilimit:'50'},signal);
@@ -63,7 +91,7 @@ const THINGS = {
       return {title:t,desc:p.description||'',img:(p.thumbnail&&p.thumbnail.source)||null,links:x.links,
         url:'https://en.wikipedia.org/wiki/'+encodeURIComponent(t.replace(/ /g,'_')),
         map:'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(g?`${g.lat},${g.lon}`:`${t}, ${city}`)}; });
-    H.save(ck,{t:Date.now(),list});
+    if(!fallback) H.save(ck,{t:Date.now(),list});
     return list;
   },
 };

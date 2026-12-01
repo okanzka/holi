@@ -90,9 +90,41 @@ test('a city Wikipedia cannot place gives an empty list, not an error', async ()
   assert.deepStrictEqual(js(await THINGS.top('Nowhereville')), []);
 });
 
-test('a busy Wikidata is reported, and nothing is saved', async () => {
+const busy = { ok: false, status: 502, json: async () => { throw new Error('html'); } };
+const osmEl = (q, langs) => ({ tags: { wikidata: q, ...Object.fromEntries(Array.from({ length: langs }, (_, i) => ['name:l' + i, 'x'])) } });
+
+test('osmRank ranks OpenStreetMap places by how many languages name them, drops bad ids', () => {
+  const { THINGS } = load('airports.js', 'common.js', 'things.js');
+  const r = THINGS.osmRank([osmEl('Q1', 3), osmEl('Q2', 9), osmEl('Q1;Q5', 50), { tags: {} }, {}, osmEl('Q1', 4)]);
+  assert.deepStrictEqual(js(r), [{ id: 'Q2', links: 9 }, { id: 'Q1', links: 4 }]);
+  assert.deepStrictEqual(js(THINGS.osmRank(undefined)), []);
+  const q = THINGS.osmQuery(38.7, -9.1);
+  assert.match(q, /around:10000,38\.7,-9\.1/);
+  assert.match(q, /\[wikidata\]/);
+  assert.match(q, /museum/);
+});
+
+test('a busy Wikidata falls back to OpenStreetMap (next server when one is full), not saved for the week', async () => {
+  const base = fakeWeb(), localStorage = fakeStorage(), hosts = [];
+  const fetch = async (url, o) => { url = String(url);
+    if (url.includes('wikidata')) return busy;
+    if (url.includes('/interpreter')) { hosts.push(new URL(url).host);
+      assert.equal(o.method, 'POST'); assert.match(String(o.body), /data=/);
+      if (hosts.length === 1) return busy;   // first server at capacity
+      return { ok: true, status: 200, json: async () => ({ elements: [osmEl('Q1', 20), osmEl('Q2', 5), osmEl('Q99', 90)] }) }; }
+    return base(url, o); };
+  const { THINGS } = load('airports.js', 'common.js', 'things.js', { fetch, localStorage });
+  const list = await THINGS.top('Lisbon');
+  assert.deepStrictEqual(js(list.map(x => x.title)), ['Jerónimos Monastery', 'Belém Tower']);   // Q99 has no Wikipedia article nearby
+  assert.equal(list[1].img, 'https://img/b.jpg');
+  assert.equal(hosts.length, 2);
+  assert.notEqual(hosts[0], hosts[1]);
+  assert.equal(localStorage.m.size, 0, 'a fallback list is not kept, so Wikidata is asked next time');
+});
+
+test('a busy Wikidata is reported when OpenStreetMap is busy too, and nothing is saved', async () => {
   const base = fakeWeb(), localStorage = fakeStorage();
-  const fetch = async (url, o) => String(url).includes('wikidata') ? { ok: false, status: 429, json: async () => { throw new Error('html'); } } : base(url, o);
+  const fetch = async (url, o) => /wikidata|interpreter/.test(String(url)) ? busy : base(url, o);
   const { THINGS } = load('airports.js', 'common.js', 'things.js', { fetch, localStorage });
   await assert.rejects(THINGS.top('Lisbon'), /Wikidata is busy/);
   assert.equal(localStorage.m.size, 0);
