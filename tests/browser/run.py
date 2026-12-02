@@ -20,6 +20,7 @@ WIDTHS = {'desktop': 1280, 'tablet': 820, 'phone': 390}
 TABS = ['rt', 'ow', 'mc', 'via', 'open', 'meet', 'legs']
 PAGES = ['index.html', 'bus.html', 'train.html', 'hotels.html', 'things.html', 'help.html']
 results = []
+sys.stdout.reconfigure(encoding='utf-8')   # Windows console: names with ✕, → and — would crash the run
 
 
 def check(name, ok, info=''):
@@ -93,7 +94,7 @@ def flights_form(browser, base):
 
 
 def pages_load(browser, base):
-    for wn in ('desktop', 'phone'):
+    for wn in ('desktop', 'tablet', 'phone'):
         ctx, page = new_page(browser, base, WIDTHS[wn])
         for p in PAGES:
             page.goto(f'{base}/{p}')
@@ -156,6 +157,9 @@ def trip_cost(browser, base):
     ctx.close()
 
 
+SIDEWAYS = 'document.documentElement.scrollWidth > innerWidth + 1'
+
+
 # small and short screens: the smallest Android phone (320 wide) and a phone turned sideways (844 x 390)
 def small_screens(browser, base):
     for pg in PAGES:
@@ -163,6 +167,8 @@ def small_screens(browser, base):
         page.goto(f'{base}/{pg}')
         cut = page.evaluate("(() => { const u = document.querySelector('.nav ul'); return u.scrollWidth - u.clientWidth; })()")
         check(f'{pg} @ 320: every menu item and the theme button fit', cut <= 1, f'{cut}px cut off')
+        page.wait_for_timeout(300)
+        check(f'{pg} @ 320: no sideways scroll', not page.evaluate(SIDEWAYS))
         ctx.close()
     ctx, page = new_page(browser, base, 320, height=640)
     page.goto(f'{base}/index.html')
@@ -170,10 +176,12 @@ def small_screens(browser, base):
     check('index.html @ 320: "NUE — Nuremberg, Germany" fits its field', fit <= 1, f'{fit}px cut off')
     ctx.close()
     ctx, page = new_page(browser, base, 844, height=390)
-    for pg in ['index.html', 'bus.html', 'train.html', 'hotels.html']:
+    for pg in PAGES:
         page.goto(f'{base}/{pg}')
-        top = page.evaluate("document.querySelector('main .card, .lift .card, .card').getBoundingClientRect().top")
+        page.wait_for_timeout(300)
+        top = page.evaluate("(document.querySelector('main .card, .lift .card, .card') || document.querySelector('main')).getBoundingClientRect().top")
         check(f'{pg} @ phone sideways: the first card starts on the first screen', top < 390 - 60, f'card top {round(top)}')
+        check(f'{pg} @ phone sideways: no sideways scroll', not page.evaluate(SIDEWAYS))
     page.goto(f'{base}/index.html')
     room = page.evaluate("""(() => { const s = document.querySelector('select[name=cabin]'); s.value = 'premium_economy';
         const c = document.createElement('canvas').getContext('2d'), st = getComputedStyle(s); c.font = st.font;
