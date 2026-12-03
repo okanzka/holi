@@ -9,7 +9,7 @@ A personal trip planner with a holiday look. Pick a week, say how flexible you a
   - Cities, whole countries and 4,000+ airports, with search in English, Turkish or German.
   - **Fare calendar** (Pegasus-style): the lowest fare per day around your chosen date, in a week or month view.
   - **Multi-city** (home → A → B → home) and **? → last stop → home** routes, built from direct flights.
-  - **Visa filter** for Turkish passport holders (visa-free, Schengen visa, e-visa, on arrival…), list as of Nov 2026.
+  - **Visa filter** for Turkish passport holders (visa-free, Schengen visa, e-visa, on arrival…), list as of Dec 2026.
   - Airline logos, an airline filter and a "direct flights only" option.
 - **Hotels:** shifted stay dates, 7 hotel sites with your dates filled in, and a shortlist with price per night.
 - **Stay planner:** press 🏨 on any flight option. You go city by city with 12 or more hostel and hotel suggestions with real prices (Google Hotels via SerpApi, plus a free source that needs no key: Booking.com, Agoda, Trip.com and other rates through Xotelo), pick one per city, and get the total cost of stays + flights.
