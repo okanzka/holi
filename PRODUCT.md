@@ -28,7 +28,7 @@ Heybe is not a booking site: it compares and links out to booking sites with dat
 
 ## Capabilities and Constraints
 - Plain static HTML/CSS/vanilla JS, no build step, no npm dependencies; Node ≥ 18 server for API proxying. JS reads class names and DOM ids, so markup contracts must be preserved.
-- Prices are indicative; final price must be confirmed on the booking site. Visa list is as of Nov 2026 and must be checked with the embassy.
+- Prices are indicative; final price must be confirmed on the booking site. Visa list is as of Dec 2026 and must be checked with the embassy.
 
 ## Brand Commitments
 - Name: "heybe" (lowercase wordmark). Interface language: English (search accepts English, Turkish, German).

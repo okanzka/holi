@@ -1,5 +1,5 @@
 /* ============ Heybe — visa rules for Turkish passport holders ============
-   Source: Wikipedia "Visa requirements for Turkish citizens" (revision reviewed 1 Nov 2026),
+   Source: Wikipedia "Visa requirements for Turkish citizens" (revision reviewed 2 Dec 2026),
    cross-checked with news on Montenegro (visa required from 1 Nov 2026).
    Rules change often: always confirm with the destination's embassy before booking.
 
@@ -17,7 +17,7 @@ const VISA_DATA = {
   PA:['free',90], PY:['free',90], PE:['free',183], PH:['free',30], QA:['free',90], LC:['free',42], VC:['free',90],
   ST:['free',15], SG:['free',30], ZA:['free',30], SR:['free',90], SY:['free',90], TH:['free',60], TT:['free',90],
   TN:['free',90], UY:['free',90], UZ:['free',30], VU:['free',120], VE:['free',90], ZM:['free',90], XK:['free',90],
-  MO:['free',30], PS:['free',null],
+  MO:['free',30], PS:['free',null], HK:['free',90], CK:['free',31],
   // Turkish ID card is enough
   AZ:['id',90], GE:['id',360], MD:['id',90], RS:['id',90], UA:['id',90],
   // visa on arrival
