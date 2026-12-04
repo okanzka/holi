@@ -185,6 +185,70 @@ async function hotelFree(q){                                             // q: U
   } catch (e) { return out(502, { error: 'Free hotel search unreachable: ' + e.message }); }
 }
 
+/* Countries of the cities in TA_PLACE: [name shown, cities, other names it goes by (English, Turkish, local)] */
+const COUNTRIES = [
+  ['Portugal', ['Lisbon', 'Porto', 'Faro'], 'portekiz'],
+  ['Spain', ['Madrid', 'Barcelona', 'Palma de Mallorca', 'Malaga', 'Alicante', 'Valencia', 'Seville', 'Ibiza'], 'ispanya espana'],
+  ['Italy', ['Rome', 'Milan', 'Venice', 'Naples', 'Bologna', 'Bergamo', 'Pisa', 'Florence'], 'italya italia'],
+  ['France', ['Paris', 'Nice', 'Marseille'], 'fransa'],
+  ['United Kingdom', ['London', 'Manchester', 'Edinburgh'], 'uk england britain greatbritain ingiltere birlesikkrallik'],
+  ['Ireland', ['Dublin'], 'irlanda'],
+  ['Netherlands', ['Amsterdam'], 'holland hollanda nederland'],
+  ['Belgium', ['Brussels'], 'belcika'],
+  ['Germany', ['Berlin', 'Munich', 'Hamburg', 'Nuremberg', 'Frankfurt', 'Cologne'], 'almanya deutschland'],
+  ['Austria', ['Vienna'], 'avusturya osterreich'],
+  ['Czechia', ['Prague'], 'czechrepublic cekya cekcumhuriyeti'],
+  ['Hungary', ['Budapest'], 'macaristan'],
+  ['Poland', ['Krakow', 'Warsaw', 'Gdansk'], 'polonya polska'],
+  ['Greece', ['Athens', 'Thessaloniki'], 'yunanistan'],
+  ['Bulgaria', ['Sofia'], 'bulgaristan'],
+  ['Romania', ['Bucharest'], 'romanya'],
+  ['Croatia', ['Zagreb', 'Split', 'Dubrovnik'], 'hirvatistan hrvatska'],
+  ['Serbia', ['Belgrade'], 'sirbistan'],
+  ['Albania', ['Tirana'], 'arnavutluk'],
+  ['Bosnia and Herzegovina', ['Sarajevo'], 'bosnia bosna bosnahersek'],
+  ['North Macedonia', ['Skopje'], 'macedonia makedonya kuzeymakedonya'],
+  ['Türkiye', ['Istanbul', 'Antalya', 'Izmir', 'Bodrum', 'Marmaris', 'Ankara'], 'turkey'],
+  ['Denmark', ['Copenhagen'], 'danimarka'],
+  ['Sweden', ['Stockholm'], 'isvec'],
+  ['Norway', ['Oslo'], 'norvec'],
+  ['Finland', ['Helsinki'], 'finlandiya'],
+  ['Latvia', ['Riga'], 'letonya'],
+  ['Lithuania', ['Vilnius'], 'litvanya'],
+  ['Estonia', ['Tallinn'], 'estonya'],
+  ['Malta', ['Valletta'], ''],
+  ['Morocco', ['Marrakech'], 'fas'],
+  ['Switzerland', ['Zurich', 'Geneva'], 'isvicre schweiz'],
+  ['Cyprus', ['Larnaca', 'Paphos'], 'kibris'],
+  ['Georgia', ['Tbilisi'], 'gurcistan'],
+  ['Azerbaijan', ['Baku'], 'azerbaycan'],
+  ['United Arab Emirates', ['Dubai'], 'uae bae birlesikarapemirlikleri'],
+];
+/* a country name in any of its spellings -> { country, cities }, or null */
+function countryCities(name){
+  const k = plain(name || '');
+  const c = k && COUNTRIES.find(([n, , alt]) => plain(n) === k || alt.split(' ').includes(k));
+  return c ? { country: c[0], cities: c[1] } : null;
+}
+/* every city of a country with a quick price check: cheapest and typical (median) night, cheapest typical first */
+async function hotelCountry(q, search = hotelFree){
+  const ci = q.get('ci') || '', co = q.get('co') || '', isDate = v => /^\d{4}-\d{2}-\d{2}$/.test(v);
+  if (!isDate(ci) || !isDate(co) || co <= ci) return out(400, { error: 'ci and co are required; co must be after ci' });
+  const c = countryCities((q.get('q') || '').slice(0, 80));
+  if (!c) return out(200, { ok: true, country: null, cities: [] });
+  const cities = [];
+  for (let i = 0; i < c.cities.length; i += 3) cities.push(...await Promise.all(c.cities.slice(i, i + 3).map(async city => {
+    const p = new URLSearchParams(q); p.set('q', city); p.set('limit', '6');   // 6 rate look-ups a city keeps a whole country quick
+    let n = [];
+    try { const r = await search(p); if (r.status === 200) n = (JSON.parse(r.body).properties || []).map(x => x.night).filter(x => x > 0).sort((a, b) => a - b); }
+    catch (e) {}                                                          // one city failing still shows the others
+    const m = n.length >> 1;
+    return { city, cheapest: n.length ? n[0] : null, typical: n.length ? Math.round(n.length % 2 ? n[m] : (n[m - 1] + n[m]) / 2) : null, priced: n.length };
+  })));
+  cities.sort((a, b) => (a.typical == null) - (b.typical == null) || a.typical - b.typical);
+  return out(200, { ok: true, country: c.country, cities });
+}
+
 /* Live fares for every airline (Google Flights through SerpApi): one search per date pair, cached for an hour */
 const flightCache = new Map();
 async function flightLive(q){                                            // q: URLSearchParams with from, to, dep, ret?, adults, currency
@@ -260,7 +324,7 @@ function openBrowser(){
   exec(cmd, () => {});
 }
 
-module.exports = { corsOrigin, tpGet, hotelSearch, hotelFree, cityGeo, flightLive, serpUsage, resolveFile, TYPES };
+module.exports = { corsOrigin, tpGet, hotelSearch, hotelFree, hotelCountry, countryCities, cityGeo, flightLive, serpUsage, resolveFile, TYPES };
 if (require.main !== module) return;                                      // required as a library: don't start the server
 
 const reply = (res, p, req) => p.then(r => send(res, r.status, r.body, null, corsOrigin(req.headers.origin)));
@@ -271,6 +335,7 @@ const server = http.createServer((req, res) => {
   if (url.pathname.startsWith('/tp/')) return reply(res, tpGet(url.pathname.slice(3), url.search), req);
   if (url.pathname === '/hotels/search') return reply(res, hotelSearch(url.searchParams), req);
   if (url.pathname === '/hotels/free') return reply(res, hotelFree(url.searchParams), req);
+  if (url.pathname === '/hotels/country') return reply(res, hotelCountry(url.searchParams), req);
   if (url.pathname === '/geo/city') return reply(res, cityGeo(url.searchParams), req);
   if (url.pathname === '/flights/live') return reply(res, flightLive(url.searchParams), req);
   if (url.pathname === '/serpapi/usage') return reply(res, serpUsage(), req);
