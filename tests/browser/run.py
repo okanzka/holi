@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 LIVE = '--live' in sys.argv
 WIDTHS = {'desktop': 1280, 'tablet': 820, 'phone': 390}
 TABS = ['rt', 'ow', 'mc', 'via', 'open', 'meet', 'legs']
-PAGES = ['index.html', 'bus.html', 'train.html', 'hotels.html', 'things.html', 'help.html']
+PAGES = ['index.html', 'bus.html', 'train.html', 'hotels.html', 'things.html', 'calendar.html', 'help.html']
 results = []
 sys.stdout.reconfigure(encoding='utf-8')   # Windows console: names with ✕, → and — would crash the run
 
