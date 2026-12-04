@@ -37,6 +37,10 @@
   .hc-tag{display:inline-block;font-size:.65rem;font-weight:700;letter-spacing:.02em;border-radius:5px;padding:1px 5px;color:#fff;vertical-align:1px}
   .hc-tag.de{background:#1f2a37}
   .hc-tag.tr{background:#c8102e}
+  .hc-tag.my{background:#248a3d}
+  .hc-off{display:flex;align-items:center;gap:8px;font-size:.88rem;color:var(--ink-soft);cursor:pointer;width:100%}
+  .hc-off input{width:18px;height:18px;margin:0;accent-color:var(--ocean)}
+  #hcDayHol .hc-x{margin-left:4px}
   html[data-theme="dark"] .hc-tag.de{background:#5b6b80}
   .hc-day{position:relative}
   .hc-tags{position:absolute;top:6px;right:6px;display:flex;gap:3px}
@@ -79,7 +83,7 @@
 <header class="hero small photo"><div class="wrap">
   <span class="eyebrow">📅 Calendar</span>
   <h1>Days <em>off</em>, plans on</h1>
-  <p class="lead">Public holidays in Bavaria (Nürnberg, Munich) and Türkiye, only the full days off work. Tap a day to add your own plans.</p>
+  <p class="lead">Public holidays in Bavaria (Nürnberg, Munich) and Türkiye, only the full days off work. Tap a day to add your own plans or days off.</p>
 </div></header>
 
 <main class="wrap lift">
@@ -103,7 +107,8 @@
       <ul class="hc-ul" id="hcDayHol"></ul>
       <h3 style="font-size:1rem;margin:0 0 8px">Your plans</h3>
       <ul class="hc-ul" id="hcPlans"></ul>
-      <form id="hcAdd" class="row" style="gap:8px"><input name="plan" placeholder="Add a plan, e.g. Fly to Istanbul" style="flex:1;min-width:0" maxlength="200" aria-label="Plan"><button class="btn primary sm">Add</button></form>
+      <form id="hcAdd" class="row" style="gap:8px"><input name="plan" placeholder="Add a plan, e.g. Fly to Istanbul" style="flex:1;min-width:0" maxlength="200" aria-label="Plan"><button class="btn primary sm">Add</button>
+        <label class="hc-off"><input type="checkbox" name="off"> Day off: show it as a holiday</label></form>
     </section>
   </div>
   <section class="card" style="margin-top:20px">

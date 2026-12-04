@@ -54,3 +54,24 @@ test('plans are added, kept per day and deleted', () => {
   PLANS.remove('2026-12-24', PLANS.on('2026-12-24')[0].id);
   assert.strictEqual(JSON.stringify(PLANS.all()), '{}');
 });
+
+test('Bayram dates are known through 2030 (Diyanet lists)', () => {
+  const { HOL } = load('airports.js', 'common.js', 'calendar.js');
+  const tr = y => dates(HOL.year(y), 'TR');
+  for (const d of ['2028-02-26', '2028-05-08', '2029-02-14', '2029-04-27', '2030-02-06', '2030-04-13']) assert.ok(tr(+d.slice(0, 4)).includes(d), d);
+  assert.ok(!tr(2029).includes('2029-02-13') && !tr(2030).includes('2030-04-12'));   // arife
+});
+
+test('a plan marked as a day off shows as your own holiday; plain plans do not', () => {
+  const { HOL, PLANS } = load('airports.js', 'common.js', 'calendar.js', { localStorage: store() });
+  const off = PLANS.add('2031-03-24', 'Ramazan Bayramı', true);
+  PLANS.add('2031-03-24', 'Visit family');
+  PLANS.add('2030-12-31', 'Bridge day', true);
+  const mine = HOL.byDate(2031, PLANS.all())['2031-03-24'].filter(h => h.country === 'MY');
+  assert.deepStrictEqual([...mine.map(h => h.name)], ['Ramazan Bayramı']);
+  assert.strictEqual(mine[0].id, off.id);
+  assert.deepStrictEqual([...dates(HOL.year(2031, PLANS.all()), 'MY')], ['2031-03-24']);   // only that year
+  assert.strictEqual(dates(HOL.year(2031), 'MY').length, 0);                               // no plans given, none
+  PLANS.remove('2031-03-24', off.id);
+  assert.strictEqual(dates(HOL.year(2031, PLANS.all()), 'MY').length, 0);
+});
