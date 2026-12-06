@@ -117,7 +117,7 @@ function calendarPage(){
     const y=view.getFullYear(), hs=visible(HOL.year(y,PLANS.all()));
     document.getElementById('hcYear').textContent=y;
     document.getElementById('hcList').innerHTML=hs.length?hs.map(h=>{ const d=H.parse(h.date);
-      return `<li class="${h.date<today?'past':''}"><button type="button" class="hc-go" data-d="${h.date}">${H.esc(H.nice(d))}</button> ${tag(h.country)} ${H.esc(h.name)}${h.note?` <em class="hc-note">${H.esc(h.note)}</em>`:''}</li>`; }).join(''):'<li class="muted">Pick a country above.</li>';
+      return `<li class="${h.date<today?'past':''}"><button type="button" class="hc-go" data-d="${h.date}">${H.esc(H.nice(d))}</button><span>${tag(h.country)} ${H.esc(h.name)}${h.note?` <em class="hc-note">${H.esc(h.note)}</em>`:''}</span></li>`; }).join(''):'<li class="muted">Pick a country above.</li>';
   }
 
   function go(k){ sel=k; const d=H.parse(k); view=new Date(d.getFullYear(),d.getMonth(),1); month(); }

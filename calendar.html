@@ -52,9 +52,11 @@
   .hc-note{font-style:normal;font-size:.8rem;color:var(--muted)}
   .hc-day h3{margin:0}
   #hcList{list-style:none;margin:0;padding:0;columns:2 320px;column-gap:28px}
-  #hcList li{break-inside:avoid;padding:6px 0;border-bottom:.5px solid var(--line);font-size:.92rem}
+  #hcList li{break-inside:avoid;display:grid;grid-template-columns:112px minmax(0,1fr);align-items:baseline;padding:6px 0;border-bottom:.5px solid var(--line);font-size:.92rem}
+  #hcList li.muted{display:block}
   #hcList li.past{opacity:.5}
-  .hc-go{border:0;background:none;padding:0;font:inherit;font-weight:600;color:var(--link);cursor:pointer;min-width:112px;text-align:left}
+  .hc-go{border:0;background:none;padding:0;font:inherit;font-weight:600;color:var(--link);cursor:pointer;text-align:left}
+  #hcAdd .btn{align-self:stretch}
   @media (max-width:900px){.hc-layout{grid-template-columns:1fr}}
   @media (max-width:560px){
     .hc-grid{gap:2px}
@@ -63,6 +65,7 @@
     .hc-h,.hc-p{display:none}
     .hc-day.hol::after{content:"";position:absolute;left:4px;bottom:4px;width:6px;height:6px;border-radius:50%;background:var(--ocean)}
     .hc-day:has(.hc-p)::before{content:"";position:absolute;left:13px;bottom:4px;width:6px;height:6px;border-radius:50%;background:var(--link)}
+    .hc-day:not(.hol):has(.hc-p)::before{left:4px}
     .hc-tags{top:auto;bottom:3px;right:3px;gap:2px}
     .hc-tags .hc-tag{font-size:.55rem;padding:0 3px}
   }
