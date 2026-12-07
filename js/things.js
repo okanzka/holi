@@ -21,11 +21,11 @@ const THINGS = {
     const a=t.to&&t.to!=='ANY'?AP.byCode(t.to):null;
     add(t.city||(a?H.cityOf(t.to):''),a&&a.cc);                      // with "Anywhere", city = the destination picked from the deals
     ((P&&P.cities)||[]).forEach(c=>add(c.city,c.cc));
-    H.load(this.KEY,[]).forEach(c=>add(c));
+    H.list(this.KEY).forEach(c=>add(c));
     return out;
   },
-  addCity(city){ const l=H.load(this.KEY,[]); if(!l.some(c=>c.toLowerCase()===city.toLowerCase())) H.save(this.KEY,[...l,city]); },
-  removeCity(city){ H.save(this.KEY,H.load(this.KEY,[]).filter(c=>c.toLowerCase()!==city.toLowerCase())); },
+  addCity(city){ const l=H.list(this.KEY); if(!l.some(c=>c.toLowerCase()===city.toLowerCase())) H.save(this.KEY,[...l,city]); },
+  removeCity(city){ H.save(this.KEY,H.list(this.KEY).filter(c=>c.toLowerCase()!==city.toLowerCase())); },
 
   query(ids){
     const v=a=>a.map(x=>'wd:'+x).join(' ');
@@ -116,7 +116,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       grid.querySelector('[data-retry]').onclick=ev=>{ ev.preventDefault(); fill(sec,c); }; }
   }
   function render(){
-    const list=THINGS.cities(), own=new Set(H.load(THINGS.KEY,[]).map(c=>c.toLowerCase()));
+    const list=THINGS.cities(), own=new Set(H.list(THINGS.KEY).map(c=>c.toLowerCase()));
     chips.innerHTML=list.map(c=>`<span class="chip on">${H.flag(c.cc)} ${H.esc(c.city)}${own.has(c.city.toLowerCase())?` <button type="button" class="th-x" data-del="${H.esc(c.city)}" aria-label="Remove ${H.esc(c.city)}">✕</button>`:''}</span>`).join('');
     root.innerHTML=list.length?'':`<section class="card"><div class="empty">No cities yet. Plan a trip on <a href="index.html">Flights</a>, or add a city above.</div></section>`;
     list.forEach(c=>{ const sec=document.createElement('section'); sec.className='card';

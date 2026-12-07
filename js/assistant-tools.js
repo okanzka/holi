@@ -64,7 +64,7 @@ async function runTool(name,input){
     return {today:H.fmt(today()),trip:{from:T.from,to:T.to,from_name:H.cityOf(T.from),to_name:H.cityOf(T.to),preferred_departure:T.start,
       preferred_return:T.tripType==='rt'?T.end:null,flex_days:T.flex,
       passport:'Turkish',visa_filter_allowed_categories:VISA.selected().map(k=>VISA.CATS.find(c=>c.k===k).label),has_schengen_visa:true,adults:T.adults,children:T.children,currency:T.currency,min_nights:T.minNights||null},
-      saved_fares:fares, saved_hotels:H.load('shortlist',[]).slice(0,10)};
+      saved_fares:fares, saved_hotels:H.list('shortlist').slice(0,10)};
   }
   if(name==='make_links'){
     return (input.options||[]).map(o=>{ const q={from:o.from,to:o.to,dep:o.depart,ret:o.return||null,adults:T.adults,children:T.children,cabin:T.cabin};
