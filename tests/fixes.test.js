@@ -307,3 +307,15 @@ test('a search cancelled by the same search again does not show an error', async
     assert.strictEqual(s.loading, false, name);
   }
 });
+
+test('broken saved data (not a list / plan without cities) reads as empty, so Hotels and Things load', () => {
+  const m = new Map([['heybe.shortlist', '{"a":1}'], ['heybe.thingsCities', '"Rome"'], ['heybe.stayPlan', '{}'], ['heybe.trip', '{}']]);
+  const localStorage = { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) };
+  const { H, THINGS, STAYS } = load('airports.js', 'common.js', 'stays.js', 'things.js', { localStorage });
+  assert.strictEqual(JSON.stringify(H.list('shortlist')), '[]');
+  assert.strictEqual(STAYS.plan(), null);
+  assert.doesNotThrow(() => THINGS.cities());
+  THINGS.addCity('Seville');
+  assert.deepStrictEqual(JSON.parse(m.get('heybe.thingsCities')), ['Seville']);
+  assert.doesNotThrow(() => THINGS.removeCity('Seville'));
+});

@@ -9,6 +9,8 @@ const H = {
   dow(d){ return d.toLocaleDateString('en-GB',{weekday:'short'}); },
   time(iso){ return iso?iso.slice(11,16):''; },
   load(k,def){ try{ const v=JSON.parse(localStorage.getItem('heybe.'+k)); return v ?? def; }catch(e){ return def; } },
+  /* a saved list; anything else (broken or old data) reads as an empty list */
+  list(k){ const v=H.load(k,[]); return Array.isArray(v)?v:[]; },
   save(k,v){ try{ localStorage.setItem('heybe.'+k,JSON.stringify(v)); }catch(e){} },
   money(n,cur){ if(n==null||isNaN(n)) return '—'; return (cur||H.trip().currency||'EUR')+' '+Math.round(n).toLocaleString('en-US'); },
   esc(s){ return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); },

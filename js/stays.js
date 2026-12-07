@@ -6,7 +6,7 @@
    and a box to enter the place and price you picked.                              */
 const STAYS = {
   KEY:'stayPlan',
-  plan(){ return H.load(this.KEY,null); },
+  plan(){ const p=H.load(this.KEY,null); return p&&Array.isArray(p.cities)&&p.cities.length?(Array.isArray(p.picks)||(p.picks=[]),p):null; },
   save(p){ H.save(this.KEY,p); },
   clear(){ try{ localStorage.removeItem('heybe.'+this.KEY); }catch(e){} },
 

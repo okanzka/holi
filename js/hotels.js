@@ -65,7 +65,7 @@ function showDetail(c){
   const hf=$('#hf'); hf.site.innerHTML=HOTEL_SITES.map(s=>`<option>${s.name}</option>`).join('')+'<option>Hotel website</option><option>Other</option>';
   $('#openAll').onclick=()=>openAll(HOTEL_SITES,o);
   hf.onsubmit=e=>{ e.preventDefault();
-    const L=H.load('shortlist',[]);
+    const L=H.list('shortlist');
     L.push({id:Date.now(),city:S.city,name:hf.name.value.trim(),site:hf.site.value,price:+hf.price.value,rating:hf.rating.value?+hf.rating.value:null,
       area:hf.area.value.trim(),link:hf.link.value.trim(),ci:c.cis,co:c.cos,nights:c.n,cur:H.trip().currency});
     H.save('shortlist',L); hf.reset(); H.toast('Added to shortlist 💖'); renderShortlist();
@@ -107,7 +107,7 @@ function renderLive(){
       ${p.noPrice?'':`<button class="btn ghost sm" data-live="${i}" title="Save to your shortlist" aria-label="Save ${H.esc(p.name)} to your shortlist">♡</button>`}
       <a class="btn primary sm" href="${H.esc(b.url)}" target="_blank" rel="noopener" title="Opens ${H.esc(b.site)} for this place with your dates">Book on ${H.esc(b.site)} ↗</a></div></div>`; }).join('');
   box.querySelectorAll('[data-live]').forEach(b=>b.onclick=()=>{ const p=L[+b.dataset.live];
-    const SL=H.load('shortlist',[]);
+    const SL=H.list('shortlist');
     SL.push({id:Date.now(),city:S.city,name:p.name,site:p.source||'Live price',price:Math.round(p.tot),rating:p.rating?Math.min(10,+(p.rating*2).toFixed(1)):null,
       area:'',link:STAYS.book(p,opts(S.ci,S.co)).url,ci:S.ci,co:S.co,nights:n,cur});
     H.save('shortlist',SL); H.toast('Added to shortlist 💖'); renderShortlist(); b.disabled=true; b.textContent='♥'; });
@@ -129,7 +129,7 @@ function renderCountry(box,n,cur){
 
 function renderShortlist(){
   const by=$('#sortBy').value;
-  const L=H.load('shortlist',[]).filter(h=>h.city.toLowerCase()===String(S.city).toLowerCase());
+  const L=H.list('shortlist').filter(h=>h.city.toLowerCase()===String(S.city).toLowerCase());
   L.forEach(h=>{ h.pn=h.price/h.nights; h.val=h.rating?h.rating/h.pn:0; });
   L.sort(by==='price'?(a,b)=>a.pn-b.pn:by==='rating'?(a,b)=>(b.rating||0)-(a.rating||0):(a,b)=>b.val-a.val);
   $('#slSub').textContent=L.length?`${L.length} place${L.length>1?'s':''} in ${S.city}.${S.budget?` Budget: ${H.money(+S.budget)} / night.`:''}`:'';
@@ -153,7 +153,7 @@ function renderShortlist(){
   $('#bookAll').onclick=()=>book(L);
   $('#bookSel').onclick=()=>book(L.filter(h=>picked.has(String(h.id))));
   $('#shortlist').querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{
-    H.save('shortlist',H.load('shortlist',[]).filter(h=>String(h.id)!==b.dataset.del)); renderShortlist(); });
+    H.save('shortlist',H.list('shortlist').filter(h=>String(h.id)!==b.dataset.del)); renderShortlist(); });
 }
 
 document.addEventListener('DOMContentLoaded',()=>{

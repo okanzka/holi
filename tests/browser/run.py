@@ -228,6 +228,20 @@ def live_searches(browser, base):
     ctx.close()
 
 
+# a returning visitor whose saved data is broken (older version, hand edits): every page still loads
+def broken_storage(browser, base):
+    bad = [['heybe.shortlist', {'a': 1}], ['heybe.thingsCities', 'Rome'], ['heybe.stayPlan', {}], ['heybe.tripCosts', 'x'],
+           ['heybe.plans', [1, 2]], ['heybe.trip', {}], ['heybe.fares', 'x'], ['heybe.tabs', {}]]
+    ctx, page = new_page(browser, base, WIDTHS['desktop'], bad)
+    for p in PAGES:
+        page.goto(f'{base}/{p}')
+        page.wait_for_load_state('load')
+        page.wait_for_timeout(300)
+        check(f'{p} with broken saved data: no script errors', not page.errors, page.errors[:2])
+        page.errors.clear()
+    ctx.close()
+
+
 def main():
     proc, base = start_server()
     try:
@@ -238,6 +252,7 @@ def main():
             search_button_end(browser, base)
             trip_cost(browser, base)
             small_screens(browser, base)
+            broken_storage(browser, base)
             if LIVE:
                 live_searches(browser, base)
             browser.close()
