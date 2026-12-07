@@ -43,3 +43,20 @@ test('old airport place names still find the airport', () => {
 test('common airlines have names', () => {
   for (const c of ['EY', 'UX']) assert.ok(AIRLINES[c], c);
 });
+
+test('big cities are found by their Turkish and German names, not a look-alike airport', () => {
+  const { AP } = load('airports.js', 'common.js');
+  const want = { Mailand: 'Milan', 'Münih': 'Munich', Wien: 'Vienna', Viyana: 'Vienna', Genf: 'Geneva', Cenevre: 'Geneva',
+    'Zürih': 'Zurich', Londra: 'London', Lizbon: 'Lisbon', Lissabon: 'Lisbon', Kopenhag: 'Copenhagen', Kopenhagen: 'Copenhagen',
+    'Brüksel': 'Brussels', Roma: 'Rome', Rom: 'Rome', Atina: 'Athens', Venedig: 'Venice', Venedik: 'Venice', Florenz: 'Florence',
+    Floransa: 'Florence', Neapel: 'Naples', Napoli: 'Naples', Warschau: 'Warsaw', 'Varşova': 'Warsaw', Moskau: 'Moscow',
+    Moskova: 'Moscow', 'Bükreş': 'Bucharest', Bukarest: 'Bucharest', Selanik: 'Thessaloniki', Sevilla: 'Seville', Nizza: 'Nice',
+    Marsilya: 'Marseille', Kahire: 'Cairo', Kairo: 'Cairo', Tiflis: 'Tbilisi', 'Bakü': 'Baku', Beyrut: 'Beirut', 'Lefkoşa': 'Nicosia',
+    Saraybosna: 'Sarajevo', 'Üsküp': 'Skopje', Rodos: 'Rhodes', Girit: 'Heraklion', Korfu: 'Corfu', Krakau: 'Krakow',
+    Mallorca: 'Palma de Mallorca', Mailan: 'Milan' };
+  const wrong = Object.entries(want).map(([q, city]) => [q, city, (AP.search(q, 1)[0] || {}).city]).filter(([, c, got]) => got !== c);
+  assert.deepStrictEqual(wrong, []);
+  assert.equal(AP.search('Prag', 1)[0].city, 'Prague');      // what already worked still works
+  assert.equal(AP.search('Paris', 1)[0].city, 'Paris');
+  assert.equal(AP.search('Kos', 1)[0].code, 'KGS');
+});
