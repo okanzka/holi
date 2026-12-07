@@ -242,6 +242,29 @@ def broken_storage(browser, base):
     ctx.close()
 
 
+# 1 adult and 2 children are written that way, in the summary and in a date's detail
+def party_words(browser, base):
+    ctx, page = new_page(browser, base, WIDTHS['desktop'])
+    page.goto(f'{base}/hotels.html')
+    f = page.locator('#f')
+    f.locator('input[name=city]').fill('Barcelona'); f.locator('input[name=ci]').fill('2027-05-01'); f.locator('input[name=co]').fill('2027-05-05')
+    f.locator('input[name=adults]').fill('1'); f.locator('input[name=children]').fill('2'); f.locator('button[type=submit]').click()
+    page.locator('#matrix td[data-k]').first.click()
+    t = page.inner_text('#sub') + ' | ' + page.inner_text('#dSub')
+    check('hotels: "1 adult" and "2 children", not "1 adults" / "2 child"', '1 adults' not in t and '2 child ' not in t and '1 adult' in t and '2 children' in t, t)
+    ctx.close()
+    for trip in ('ow', 'mc'):
+        ctx, page = new_page(browser, base, WIDTHS['desktop'])
+        page.goto(f'{base}/index.html?trip={trip}')
+        f = page.locator('#f')
+        f.locator('[name=children]').evaluate("e => { e.value = '2'; e.dispatchEvent(new Event('change', {bubbles: true})); }")
+        f.locator('button[type=submit]').click()
+        page.wait_for_function("document.querySelector('#routeSub').textContent.length > 0")
+        t = page.inner_text('#routeSub')
+        check(f'flights {trip}: "2 children", not "2 child"', '2 children' in t, t)
+        ctx.close()
+
+
 def main():
     proc, base = start_server()
     try:
@@ -253,6 +276,7 @@ def main():
             trip_cost(browser, base)
             small_screens(browser, base)
             broken_storage(browser, base)
+            party_words(browser, base)
             if LIVE:
                 live_searches(browser, base)
             browser.close()
