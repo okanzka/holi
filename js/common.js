@@ -124,12 +124,23 @@ const AP = (()=>{
   let list=null, map=null, countries=null;
   const dnOf=lang=>{ try{ const dn=new Intl.DisplayNames([lang],{type:'region'}); return c=>{ try{ return dn.of(c); }catch(e){ return c; } }; }catch(e){ return c=>c; } };
   const countryName=dnOf('en'), countryTr=dnOf('tr'), countryDe=dnOf('de');
+  /* big cities under their Turkish and German (and local) names, so "Wien" finds Vienna, not Poznań */
+  const CITY_NAMES={Milan:'Mailand,Milano',Munich:'Münih,München',Vienna:'Wien,Viyana',Geneva:'Genf,Cenevre,Genève',Zurich:'Zürich,Zürih',
+    London:'Londra',Lisbon:'Lissabon,Lizbon,Lisboa',Copenhagen:'Kopenhagen,Kopenhag,København',Brussels:'Brüssel,Brüksel,Bruxelles',
+    Rome:'Rom,Roma',Athens:'Athen,Atina',Venice:'Venedig,Venedik,Venezia',Florence:'Florenz,Floransa,Firenze',Naples:'Neapel,Napoli',
+    Warsaw:'Warschau,Varşova,Warszawa',Moscow:'Moskau,Moskova',Prague:'Prag,Praha',Cologne:'Köln',Belgrade:'Belgrad',
+    Bucharest:'Bukarest,Bükreş',Budapest:'Budapeşte',Sofia:'Sofya',Thessaloniki:'Saloniki,Selanik',Seville:'Sevilla',Nice:'Nizza',
+    Marseille:'Marsilya',Edinburgh:'Edinburg',Stockholm:'Stokholm',Krakow:'Krakau,Kraków',Cairo:'Kairo,Kahire',Tbilisi:'Tiflis',
+    Baku:'Bakü',Beirut:'Beyrut',Marrakesh:'Marrakesch,Marakeş,Marrakech',Casablanca:'Kazablanka',Larnaca:'Larnaka',
+    Nicosia:'Lefkoşa,Ercan',Sarajevo:'Saraybosna',Skopje:'Üsküp',Tirana:'Tiran',Mykonos:'Mikonos',Rhodes:'Rhodos,Rodos',
+    Heraklion:'Kreta,Girit,Iraklio',Corfu:'Korfu,Kerkyra',Santorini:'Santorin,Thira',Antwerp:'Antwerpen',Strasbourg:'Straßburg',
+    Turin:'Torino',Gothenburg:'Göteborg','Palma de Mallorca':'Mallorca,Malorka'};
   const norm=s=>String(s||'').toLowerCase().replace(/ı/g,'i').replace(/ß/g,'ss').normalize('NFD').replace(/[̀-ͯ]/g,'');
   function build(){
     if(list) return;
     list=(typeof AIRPORT_DB!=='undefined'?AIRPORT_DB:[]).map(a=>{
       const o={code:a[0],city:a[1],name:a[2],cc:a[3],size:a[4],kw:a[5],lat:a[6],lon:a[7],country:countryName(a[3])};
-      o.ncity=norm(o.city); o.nname=norm(o.name); o.nkw=norm(o.kw); o.nall=norm(`${o.city} ${o.name} ${o.kw} ${o.country}`);
+      o.ncity=norm(o.city); o.nalias=(CITY_NAMES[o.city]||'').split(',').filter(Boolean).map(norm); o.nname=norm(o.name); o.nkw=norm(o.kw); o.nall=norm(`${o.city} ${o.name} ${o.kw} ${o.country}`);
       return o; });
     map=new Map(list.map(a=>[a.code,a]));
     // one entry per country: code "C:ES"; searchable in English, Turkish and German
@@ -155,8 +166,9 @@ const AP = (()=>{
       for(const a of list){
         let s=null;
         if(a.ncity===n) s=-1/6;   // exact city name ("Kos") beats an airport code that happens to match
+        else if(a.nalias.includes(n)) s=-1/6;   // "Roma" is Rome, not Roma in Australia
         else if(n.length===3 && a.code.toLowerCase()===n) s=0;
-        else if(a.ncity.startsWith(n)) s=1;
+        else if(a.ncity.startsWith(n)||a.nalias.some(x=>x.startsWith(n))) s=1;
         else if(a.nkw.split(',').some(k=>k.trim().startsWith(n))) s=1.5;   // keyword-only ("Palmaseca") ranks below a city
         else if(a.nname.startsWith(n)) s=2;
         else if(a.nall.includes(n)) s=3;
