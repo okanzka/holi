@@ -9,6 +9,9 @@ const H = {
   dow(d){ return d.toLocaleDateString('en-GB',{weekday:'short'}); },
   time(iso){ return iso?iso.slice(11,16):''; },
   load(k,def){ try{ const v=JSON.parse(localStorage.getItem('heybe.'+k)); return v ?? def; }catch(e){ return def; } },
+  /* an opened popover (suggestions, visa, airlines) is moved left when it would run past the right edge of the screen */
+  fit(pop){ pop.style.marginLeft=''; const l=pop.getBoundingClientRect().left, over=l+pop.offsetWidth-(document.documentElement.clientWidth-8);
+    if(over>0) pop.style.marginLeft=-Math.min(over,Math.max(0,l-8))+'px'; },
   /* a saved list; anything else (broken or old data) reads as an empty list */
   list(k){ const v=H.load(k,[]); return Array.isArray(v)?v:[]; },
   save(k,v){ try{ localStorage.setItem('heybe.'+k,JSON.stringify(v)); }catch(e){} },
@@ -207,13 +210,13 @@ function attachAutocomplete(input){
     items=AP.search(q,8);
     const anyItem={code:'ANY'};
     if(anyOk && (!q || /^(a|an|any|her|ev|wo)/i.test(q.trim()))) items=[anyItem,...items];
-    if(!items.length){ ul.innerHTML=q?'<li class="none">No match — try a city, country or 3-letter code</li>':'<li class="none">Type a city, country, airport or code…</li>'; ul.classList.add('open'); return; }
+    if(!items.length){ ul.innerHTML=q?'<li class="none">No match — try a city, country or 3-letter code</li>':'<li class="none">Type a city, country, airport or code…</li>'; ul.classList.add('open'); H.fit(ul); return; }
     ul.innerHTML=items.map((a,i)=>a.code==='ANY'
       ? `<li data-i="${i}" class="any"><span class="cd">🌍</span><span><b>Anywhere</b><small>Every city with a direct flight, live prices</small></span></li>`
       : a.isCountry
       ? `<li data-i="${i}" class="any"><span class="cd">${H.flag(a.cc)||a.cc}</span><span><b>${H.esc(a.country)}</b><small>Whole country · ${a.count||'all'} airport${a.count===1?'':'s'}</small></span></li>`
       : `<li data-i="${i}"><span class="cd">${a.code}</span><span><b>${H.esc(a.city||a.name)}</b><small>${H.flag(a.cc)} ${H.esc(a.name)}, ${H.esc(a.country)}</small></span></li>`).join('');
-    idx=-1; ul.classList.add('open');
+    idx=-1; ul.classList.add('open'); H.fit(ul);
   }
   function pick(i){ const a=items[i]; if(!a) return; setAirport(input,a.code); ul.classList.remove('open'); input.dispatchEvent(new Event('change',{bubbles:true})); }
   input.setAttribute('autocomplete','off');
@@ -1077,10 +1080,10 @@ function placeBox(input,finder,o={}){
   const isAny=v=>o.anywhere&&/^(🌍\s*)?(anywhere|her ?yer)$/i.test(v.trim());
   function draw(q){
     const list=(o.anywhere&&(!q||/^(a|an|any|her)/i.test(q.trim()))?[ANY]:[]).concat(items);
-    if(!list.length){ ul.innerHTML=`<li class="none">${q?'No match — try another spelling':'Type a city…'}</li>`; ul.classList.add('open'); return; }
+    if(!list.length){ ul.innerHTML=`<li class="none">${q?'No match — try another spelling':'Type a city…'}</li>`; ul.classList.add('open'); H.fit(ul); return; }
     ul.innerHTML=list.map((p,i)=>p.any?`<li data-i="${i}" class="any"><span class="cd">🌍</span><span><b>Anywhere</b><small>${H.esc(o.anywhere)}</small></span></li>`
       :`<li data-i="${i}"><span class="cd">${H.flag(p.country)||'📍'}</span><span><b>${H.esc(p.name)}</b><small>${H.esc(countryName(p.country))}${p.kind?' · '+H.esc(p.kind):''}</small></span></li>`).join('');
-    ul._list=list; idx=-1; ul.classList.add('open');
+    ul._list=list; idx=-1; ul.classList.add('open'); H.fit(ul);
   }
   function pick(i){ const p=ul._list&&ul._list[i]; if(!p) return; input.place=p; input.value=label(p); ul.classList.remove('open'); input.dispatchEvent(new Event('change',{bubbles:true})); }
   function find(){ const q=input.value===input.dataset.label?'':input.value; input.place=null;

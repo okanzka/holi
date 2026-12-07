@@ -344,6 +344,8 @@ html,body{overflow-x:clip;max-width:100%}
 
 /* ---------- popovers (autocomplete, multi-select): grow out of the field that opened them ---------- */
 .ac-wrap{position:relative}
+/* the card with an open popover sits above the cards after it (each card is its own layer, so a later card would cover it) */
+.card:focus-within,.card:has(.ac.open,.ms.open){z-index:30}
 .ac,.ms-pop{position:absolute;z-index:60;top:calc(100% + 6px);margin:0;list-style:none;background:var(--glass-strong);
   -webkit-backdrop-filter:saturate(180%) blur(24px);backdrop-filter:saturate(180%) blur(24px);border-radius:var(--r-md);box-shadow:var(--shadow-lg),0 0 0 .5px var(--line);
   transform-origin:top left;opacity:0;visibility:hidden;pointer-events:none;transform:translateY(-4px) scale(.97);

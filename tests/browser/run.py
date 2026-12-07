@@ -265,6 +265,72 @@ def party_words(browser, base):
         ctx.close()
 
 
+# an open dropdown (visa, airlines, place suggestions) is on top of everything under it and stays on screen
+COVERED = r"""(pop) => { const r = pop.getBoundingClientRect(), bad = [];
+  if (r.width < 10 || r.height < 10) return ['not open'];
+  if (r.left < -1 || r.right > innerWidth + 1) bad.push('off screen sideways');
+  for (const fx of [0.1, 0.5, 0.9]) for (const fy of [0.1, 0.5, 0.9]) {
+    const x = r.left + r.width * fx, y = r.top + r.height * fy;
+    if (y < 0 || y > innerHeight) continue;
+    const e = document.elementFromPoint(x, y);
+    if (e && !pop.contains(e)) bad.push(`covered at ${Math.round(fx*100)}%,${Math.round(fy*100)}% by ${e.tagName.toLowerCase()}.${String(e.className).split(' ')[0]}#${e.id}`); }
+  return [...new Set(bad)]; }"""
+
+
+def dropdowns(browser, base):
+    for wn in ('desktop', 'tablet', 'phone'):
+        ctx, page = new_page(browser, base, WIDTHS[wn])
+        for t in TABS:
+            page.goto(f'{base}/index.html?trip={t}')
+            page.wait_for_selector('#f button[type=submit]')
+            for host in ('#visaMs', '#alMs'):
+                h = page.locator(host)
+                if not h.is_visible():
+                    continue
+                h.locator('.ms-btn').scroll_into_view_if_needed()
+                h.locator('.ms-btn').click()
+                page.wait_for_timeout(450)
+                bad = h.locator('.ms-pop').evaluate(COVERED)
+                check(f'{host} open on {t} @ {wn}: on top, on screen', not bad, bad[:3])
+                page.mouse.click(2, 2)
+                page.wait_for_timeout(200)
+            for inp in page.locator('#f input[data-ac], #mcMust').all():
+                if not inp.is_visible():
+                    continue
+                inp.scroll_into_view_if_needed()
+                inp.fill('')
+                inp.type('Ber', delay=20)
+                page.wait_for_timeout(450)
+                pop = page.locator('.ac.open')
+                if pop.count():
+                    nm = inp.get_attribute('name') or inp.get_attribute('id')
+                    bad = pop.first.evaluate(COVERED)
+                    check(f'suggestions for {nm} on {t} @ {wn}: on top, on screen', not bad, bad[:3])
+                page.keyboard.press('Escape')
+                inp.fill('')
+                page.mouse.click(2, 2)
+            page.errors.clear()
+        for pg in ('bus.html', 'train.html', 'hotels.html', 'things.html'):
+            page.goto(f'{base}/{pg}')
+            page.wait_for_load_state('load')
+            for inp in page.locator('form input:not([type=date]):not([type=time]):not([type=number]):not([type=checkbox])').all():
+                if not inp.is_visible():
+                    continue
+                inp.scroll_into_view_if_needed()
+                inp.fill('')
+                inp.type('Ber', delay=20)
+                page.wait_for_timeout(900)
+                pop = page.locator('.ac.open')
+                if pop.count():
+                    nm = inp.get_attribute('name') or inp.get_attribute('id')
+                    bad = pop.first.evaluate(COVERED)
+                    check(f'{pg} suggestions for {nm} @ {wn}: on top, on screen', not bad, bad[:3])
+                page.keyboard.press('Escape')
+                inp.fill('')
+                page.mouse.click(2, 2)
+        ctx.close()
+
+
 def main():
     proc, base = start_server()
     try:
@@ -277,6 +343,7 @@ def main():
             small_screens(browser, base)
             broken_storage(browser, base)
             party_words(browser, base)
+            dropdowns(browser, base)
             if LIVE:
                 live_searches(browser, base)
             browser.close()
