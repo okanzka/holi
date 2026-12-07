@@ -33,7 +33,7 @@ function combos(){
 
 function render(){
   if(!(location.hash==='#stays'&&STAYS.plan())) $('#title').innerHTML=`Stays in <em>${H.esc(S.city||'…')}</em>`;
-  $('#sub').textContent=`${H.nice(H.parse(S.ci))} – ${H.nice(H.parse(S.co))} · ${S.adults} adult${S.adults>1?'s':''}${S.children?' + '+S.children+' child':''} · ${S.rooms} room${S.rooms>1?'s':''}`;
+  $('#sub').textContent=`${H.nice(H.parse(S.ci))} – ${H.nice(H.parse(S.co))} · ${S.adults} adult${S.adults>1?'s':''}${S.children?' + '+S.children+(S.children>1?' children':' child'):''} · ${S.rooms} room${S.rooms>1?'s':''}`;
   const T=H.trip();
   if(T.chosen){ $('#sync').style.display=''; $('#sync').innerHTML=`🔗 Synced with your chosen flight: <b>${H.nice(H.parse(T.chosen.ci))} → ${H.nice(H.parse(T.chosen.co))}</b>. <a href="index.html">Change flight</a>`; }
   const C=combos(); renderMatrix(C); renderShortlist();
@@ -60,7 +60,7 @@ function renderMatrix(C){
 function showDetail(c){
   const o=opts(c.cis,c.cos);
   $('#dTitle').textContent=`🏨 ${H.nice(c.ci)} → ${H.nice(c.co)}`;
-  $('#dSub').textContent=`${S.city} · ${c.n} night${c.n>1?'s':''} (${c.w} weekend) · ${S.adults} adults${S.children?', '+S.children+' children':''} · ${S.rooms} room${S.rooms>1?'s':''}${S.stars.length?' · '+S.stars.join('/')+'★ on Booking':''}`;
+  $('#dSub').textContent=`${S.city} · ${c.n} night${c.n>1?'s':''} (${c.w} weekend) · ${S.adults} adult${S.adults>1?'s':''}${S.children?', '+S.children+(S.children>1?' children':' child'):''} · ${S.rooms} room${S.rooms>1?'s':''}${S.stars.length?' · '+S.stars.join('/')+'★ on Booking':''}`;
   $('#dSites').innerHTML=siteButtons(HOTEL_SITES,o);
   const hf=$('#hf'); hf.site.innerHTML=HOTEL_SITES.map(s=>`<option>${s.name}</option>`).join('')+'<option>Hotel website</option><option>Other</option>';
   $('#openAll').onclick=()=>openAll(HOTEL_SITES,o);

@@ -845,13 +845,13 @@ function render(){
   if(isMc){
     $('#anyMode').classList.add('hidden'); $('#routeMode').classList.add('hidden');
     $('#routeTitle').innerHTML=isVia(T.tripType)?`${H.esc(H.cityOf(T.from))} <em>→ ? →</em> ${H.esc(T.viaLast?H.cityOf(T.viaLast):'last stop')} <em>→</em> ${T.tripType==='open'?H.esc(T.viaEnd?H.cityOf(T.viaEnd):'B'):'home'}`:`${H.esc(H.cityOf(T.from))} <em>→ ${T.mcCities||2} cit${(T.mcCities||2)===1?'y':'ies'} →</em> home`;
-    $('#routeSub').textContent=`${H.nice(H.parse(T.start))} – ${H.nice(H.parse(T.end))} · ±${T.flex} days · ${T.adults} adult${T.adults>1?'s':''}${T.children?' + '+T.children+' child':''}`;
+    $('#routeSub').textContent=`${H.nice(H.parse(T.start))} – ${H.nice(H.parse(T.end))} · ±${T.flex} days · ${T.adults} adult${T.adults>1?'s':''}${T.children?' + '+T.children+(T.children>1?' children':' child'):''}`;
     stopOthers('mc'); renderMulti(); loadMulti().catch(quiet); return;
   }
   const isAny=H.isDealMode(T);
   $('#anyMode').classList.toggle('hidden',!isAny); $('#routeMode').classList.toggle('hidden',isAny);
   $('#routeTitle').innerHTML=T.from==='ANY'?`anywhere 🌍 <em>→</em> ${H.esc(H.cityOf(T.to))}`:T.to==='ANY'?`${H.esc(H.cityOf(T.from))} <em>→</em> anywhere 🌍`:`${H.esc(H.cityOf(T.from))} <em>→</em> ${H.esc(H.cityOf(T.to))}`;
-  $('#routeSub').textContent=`${H.nice(H.parse(T.start))}${T.tripType==='rt'?' – '+H.nice(H.parse(T.end)):' (one way)'} · ±${T.flex} days · ${T.adults} adult${T.adults>1?'s':''}${T.children?' + '+T.children+' child':''}`;
+  $('#routeSub').textContent=`${H.nice(H.parse(T.start))}${T.tripType==='rt'?' – '+H.nice(H.parse(T.end)):' (one way)'} · ±${T.flex} days · ${T.adults} adult${T.adults>1?'s':''}${T.children?' + '+T.children+(T.children>1?' children':' child'):''}`;
   stopOthers(isAny?'any':'live');
   if(isAny){ renderAnywhere(); loadAnywhere().catch(quiet); }
   else { const v=VISA.info(T.to); $('#routeSub').textContent+=` · ${v.icon} ${v.label} (Turkish passport)`; renderCal(); renderRoute(); loadLive().catch(quiet); }
