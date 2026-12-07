@@ -82,7 +82,7 @@ function visaMultiSelect(host,onChange){
   const btn=host.querySelector('.ms-btn'), boxes=[...host.querySelectorAll('input')];
   const paint=()=>{ const sel=VISA.selected(); boxes.forEach(b=>b.checked=sel.includes(b.value)); host.querySelector('.ms-val').textContent=VISA.summary(sel); };
   const commit=sel=>{ H.setTrip({visaSel:sel}); paint(); onChange&&onChange(sel); };
-  btn.onclick=e=>{ e.stopPropagation(); host.classList.toggle('open'); };
+  btn.onclick=e=>{ e.stopPropagation(); host.classList.toggle('open'); H.fit(host.querySelector('.ms-pop')); };
   boxes.forEach(b=>b.onchange=()=>{ const sel=boxes.filter(x=>x.checked).map(x=>x.value); commit(sel.length?sel:VISA.ALL); });
   host.querySelectorAll('[data-p]').forEach(p=>p.onclick=()=>commit({nov:['free','schengen'],easy:['free','schengen','evisa','voa','eta'],all:VISA.ALL}[p.dataset.p]));
   document.addEventListener('click',e=>{ if(!host.contains(e.target)) host.classList.remove('open'); });

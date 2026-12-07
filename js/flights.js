@@ -199,7 +199,7 @@ function renderAlMs(list){
     host.classList.add('ms');
     host.innerHTML=`<button type="button" class="ms-btn"><span class="ms-val"></span><span class="ms-car">▾</span></button>
       <div class="ms-pop"><div class="ms-quick"><button type="button" data-p="all">All airlines</button><button type="button" data-p="nory">Without Ryanair</button></div><div class="ms-list"></div></div>`;
-    host.querySelector('.ms-btn').onclick=e=>{ e.stopPropagation(); host.classList.toggle('open'); };
+    host.querySelector('.ms-btn').onclick=e=>{ e.stopPropagation(); host.classList.toggle('open'); H.fit(host.querySelector('.ms-pop')); };
     host.querySelectorAll('[data-p]').forEach(p=>p.onclick=()=>{ noRyanair=p.dataset.p==='nory'; any.alSel=new Set(); alChanged(); });
     document.addEventListener('click',e=>{ if(!host.contains(e.target)) host.classList.remove('open'); });
   }
