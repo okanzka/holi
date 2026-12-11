@@ -45,22 +45,25 @@ test('the server finds a city centre and refuses bad requests', async () => {
   } finally { global.fetch = real; }
 });
 
-/* a fake Leaflet and DOM box, enough for drawStayMap */
+/* a fake MapLibre and DOM, enough for drawStayMap */
 function fakeMapWorld() {
-  const maps = [];
-  const chain = { addTo() { return chain; }, on() { return chain; } };
-  const L = {
-    map() { const m = { removed: false, remove() { m.removed = true; }, fitBounds() {} }; maps.push(m); return m; },
-    tileLayer: () => chain, marker: () => chain, divIcon: () => ({}), latLngBounds: (a) => a,
-  };
+  const maps = [], markers = [];
+  class Map { constructor(o) { this.o = o; this.removed = false; this.touchZoomRotate = { disableRotation() {} }; maps.push(this); }
+    remove() { this.removed = true; } addControl() {} setStyle(s) { this.style = s; } }
+  class Marker { constructor(o) { this.o = o; markers.push(this); } setLngLat(ll) { this.ll = ll; return this; } addTo() { return this; } }
+  class LngLatBounds { constructor(a) { this.pts = [a]; } extend(p) { this.pts.push(p); return this; } }
+  const maplibregl = { Map, Marker, LngLatBounds, NavigationControl: class {} };
+  const el = () => ({ addEventListener() {}, style: {} });
+  const extra = { window: { maplibregl }, MutationObserver: class { observe() {} disconnect() {} },
+    document: { addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], createElement: el, documentElement: { dataset: {} } } };
   const box = () => { const cls = new Set(['hidden']);
     return { isConnected: true, firstElementChild: {}, innerHTML: '', classList: { add: (c) => cls.add(c), remove: (c) => cls.delete(c), contains: (c) => cls.has(c) } }; };
-  return { L, maps, box };
+  return { extra, maps, markers, box };
 }
 
 test('two stay maps on one page do not remove each other', async () => {
   const w = fakeMapWorld();
-  const { drawStayMap } = load('airports.js', 'common.js', 'stays.js', { window: { L: w.L } });
+  const { drawStayMap } = load('airports.js', 'common.js', 'stays.js', w.extra);
   const grid = { isConnected: true, querySelector: () => null };
   const list = [{ name: 'A', tot: 100, gps: { latitude: 41.38, longitude: 2.17 } }];
   const a = w.box(), b = w.box();
@@ -76,9 +79,19 @@ test('two stay maps on one page do not remove each other', async () => {
 
 test('a stay map stays hidden when no place has coordinates', async () => {
   const w = fakeMapWorld();
-  const { drawStayMap } = load('airports.js', 'common.js', 'stays.js', { window: { L: w.L } });
+  const { drawStayMap } = load('airports.js', 'common.js', 'stays.js', w.extra);
   const a = w.box();
   await drawStayMap(a, { isConnected: true }, [{ name: 'A', tot: 100 }], { nights: 2 }, { cur: 'EUR' }, null, false);
   assert.ok(a.classList.contains('hidden'));
   assert.equal(w.maps.length, 0);
+});
+
+test('stay map pins use [lng,lat] and the map fits every place', async () => {
+  const w = fakeMapWorld();
+  const { drawStayMap } = load('airports.js', 'common.js', 'stays.js', w.extra);
+  const grid = { isConnected: true, querySelector: () => null };
+  await drawStayMap(w.box(), grid, [{ name: 'A', tot: 100, gps: { latitude: 41.38, longitude: 2.17 } }], { nights: 2 }, { cur: 'EUR' }, [41.4, 2.2], true);
+  assert.equal(JSON.stringify(w.markers.map(m => m.ll)), '[[2.2,41.4],[2.17,41.38]]');   // arrays come from the sandbox
+  assert.equal(JSON.stringify(w.maps[0].o.bounds.pts.slice(1)), '[[2.17,41.38],[2.2,41.4]]');
+  assert.match(w.maps[0].o.style, /openfreemap\.org\/styles\/positron$/);
 });
