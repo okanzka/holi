@@ -313,7 +313,7 @@ async function drawStayMap(box,grid,list,c,P,ctr,known){
   box.classList.remove('hidden');
   box.innerHTML=`<div class="st-map-canvas"></div><div class="st-map-key"><span class="st-key hotel">Hotel</span><span class="st-key hostel">Hostel</span><span class="st-key cheap">Cheapest</span>
     <span class="hint">Prices per night · ⭐ ${known?'city centre':'middle of these places'}</span></div>`;
-  const m=box._map=L.map(box.firstElementChild,{scrollWheelZoom:false});
+  const m=box._map=L.map(box.firstElementChild,{scrollWheelZoom:true});
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'}).addTo(m);
   const prices=pts.filter(x=>!x.h.noPrice).map(x=>x.h.tot).sort((a,b)=>a-b), cut=prices.length?prices[Math.min(2,prices.length-1)]:-1;
   const pin=(html,cls)=>L.divIcon({className:'st-pin-wrap',html:`<span class="st-pin ${cls}">${html}</span>`,iconSize:null});
