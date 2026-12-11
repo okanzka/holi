@@ -108,7 +108,6 @@ const STAYS = {
       s.onload=()=>ok(window.L); s.onerror=()=>{ this._lf=null; s.remove(); no(new Error('The map could not load')); };
       document.head.appendChild(s); });
   },
-  _map:null,
   /* up to `max` suggestions: cheapest well-rated ones, mixing hostels and hotels when "both" */
   pick(props,kind,nights,max=12){
     const half=Math.ceil(max/2);
@@ -306,7 +305,7 @@ function drawSuggestions(grid,c,P,choose,list,full,ctr){
 /* one map with every suggestion as a price pin (per night) and the centre; a pin click shows its card */
 async function drawStayMap(box,grid,list,c,P,ctr,known){
   if(!box) return;
-  if(STAYS._map){ STAYS._map.remove(); STAYS._map=null; }
+  if(box._map){ box._map.remove(); box._map=null; }                   // each box keeps its own map, so two maps on one page live side by side
   const pts=list.map((h,i)=>({h,i,ll:STAYS.ll(h)})).filter(x=>x.ll);
   if(!pts.length){ box.classList.add('hidden'); return; }
   let L; try{ L=await STAYS.leaflet(); }catch(e){ box.classList.add('hidden'); return; }
@@ -314,7 +313,7 @@ async function drawStayMap(box,grid,list,c,P,ctr,known){
   box.classList.remove('hidden');
   box.innerHTML=`<div class="st-map-canvas"></div><div class="st-map-key"><span class="st-key hotel">Hotel</span><span class="st-key hostel">Hostel</span><span class="st-key cheap">Cheapest</span>
     <span class="hint">Prices per night · ⭐ ${known?'city centre':'middle of these places'}</span></div>`;
-  const m=STAYS._map=L.map(box.firstElementChild,{scrollWheelZoom:false});
+  const m=box._map=L.map(box.firstElementChild,{scrollWheelZoom:false});
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'}).addTo(m);
   const prices=pts.filter(x=>!x.h.noPrice).map(x=>x.h.tot).sort((a,b)=>a-b), cut=prices.length?prices[Math.min(2,prices.length-1)]:-1;
   const pin=(html,cls)=>L.divIcon({className:'st-pin-wrap',html:`<span class="st-pin ${cls}">${html}</span>`,iconSize:null});
