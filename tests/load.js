@@ -7,9 +7,10 @@ function load(...files) {
   const noop = () => {};
   const extra = typeof files[files.length - 1] === 'object' ? files.pop() : {};   // optional globals, e.g. a fake fetch
   const ctx = vm.createContext({
-    console, Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, AbortController, Promise, ...extra,
+    console, Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, AbortController, Promise,
     document: { addEventListener: noop, querySelector: () => null, querySelectorAll: () => [] },
     location: { protocol: 'file:', search: '', hash: '' },
+    ...extra,                                                                     // may replace document/location too
   });
   const src = files.map(f => fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8')).join('\n;\n');
   // top-level const/let stay in the script scope, so hand them back explicitly

@@ -94,20 +94,22 @@ const STAYS = {
     try{ const r=await NET.json('/geo/city?'+new URLSearchParams({q}),{},12000), d=r.data||{};
       if(!r.ok||!d.ok) return null; H.save(k,{lat:d.lat,lon:d.lon}); return d.lat!=null?[d.lat,d.lon]:null; }catch(e){ return null; }
   },
-  /* Leaflet, loaded only when a map is shown */
-  _lf:null,
-  leaflet(){
-    if(window.L) return Promise.resolve(window.L);
-    if(this._lf) return this._lf;
-    const base='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/';
+  /* MapLibre GL (sharp vector map, smooth zoom), loaded only when a map is shown */
+  _ml:null,
+  maplibre(){
+    if(window.maplibregl) return Promise.resolve(window.maplibregl);
+    if(this._ml) return this._ml;
+    const base='https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/5.24.1/';
     const css=document.createElement('link');
-    Object.assign(css,{rel:'stylesheet',href:base+'leaflet.min.css',integrity:'sha384-c6Rcwz4e4CITMbu/NBmnNS8yN2sC3cUElMEMfP3vqqKFp7GOYaaBBCqmaWBjmkjb',crossOrigin:'anonymous'});
+    Object.assign(css,{rel:'stylesheet',href:base+'maplibre-gl.min.css',integrity:'sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK',crossOrigin:'anonymous'});
     document.head.appendChild(css);
-    return this._lf=new Promise((ok,no)=>{ const s=document.createElement('script');
-      Object.assign(s,{src:base+'leaflet.min.js',integrity:'sha384-NElt3Op+9NBMCYaef5HxeJmU4Xeard/Lku8ek6hoPTvYkQPh3zLIrJP7KiRocsxO',crossOrigin:'anonymous'});
-      s.onload=()=>ok(window.L); s.onerror=()=>{ this._lf=null; s.remove(); no(new Error('The map could not load')); };
+    return this._ml=new Promise((ok,no)=>{ const s=document.createElement('script');
+      Object.assign(s,{src:base+'maplibre-gl.js',integrity:'sha384-nXMl9YiLoSG5KBPTFgvxVuIqQQcqIvo0bFrvoEaGJC6r7IibIzF1S36Zbf/sKBtL',crossOrigin:'anonymous'});
+      s.onload=()=>ok(window.maplibregl); s.onerror=()=>{ this._ml=null; s.remove(); no(new Error('The map could not load')); };
       document.head.appendChild(s); });
   },
+  /* OpenFreeMap vector styles: free, no key; dark one follows the app theme */
+  mapStyle(){ return 'https://tiles.openfreemap.org/styles/'+(document.documentElement.dataset.theme==='dark'?'dark':'positron'); },
   /* up to `max` suggestions: cheapest well-rated ones, mixing hostels and hotels when "both" */
   pick(props,kind,nights,max=12){
     const half=Math.ceil(max/2);
@@ -306,23 +308,35 @@ function drawSuggestions(grid,c,P,choose,list,full,ctr){
 async function drawStayMap(box,grid,list,c,P,ctr,known){
   if(!box) return;
   if(box._map){ box._map.remove(); box._map=null; }                   // each box keeps its own map, so two maps on one page live side by side
+  if(box._themeObs){ box._themeObs.disconnect(); box._themeObs=null; }
   const pts=list.map((h,i)=>({h,i,ll:STAYS.ll(h)})).filter(x=>x.ll);
   if(!pts.length){ box.classList.add('hidden'); return; }
-  let L; try{ L=await STAYS.leaflet(); }catch(e){ box.classList.add('hidden'); return; }
+  let gl; try{ gl=await STAYS.maplibre(); }catch(e){ box.classList.add('hidden'); return; }
   if(!box.isConnected||!grid.isConnected) return;                       // the planner moved on while the map loaded
   box.classList.remove('hidden');
   box.innerHTML=`<div class="st-map-canvas"></div><div class="st-map-key"><span class="st-key hotel">Hotel</span><span class="st-key hostel">Hostel</span><span class="st-key cheap">Cheapest</span>
     <span class="hint">Prices per night · ⭐ ${known?'city centre':'middle of these places'}</span></div>`;
-  const m=box._map=L.map(box.firstElementChild,{scrollWheelZoom:true});
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'}).addTo(m);
+  const lnglat=ll=>[ll[1],ll[0]];                                        // STAYS.ll gives [lat,lng]; MapLibre wants [lng,lat]
+  const all=[...pts.map(x=>x.ll),...(ctr?[ctr]:[])], b=new gl.LngLatBounds(lnglat(all[0]),lnglat(all[0]));
+  all.forEach(ll=>b.extend(lnglat(ll)));
+  let m;
+  try{ m=box._map=new gl.Map({container:box.firstElementChild,style:STAYS.mapStyle(),bounds:b,fitBoundsOptions:{padding:{top:60,bottom:28,left:48,right:48},maxZoom:16},
+    maxZoom:19,dragRotate:false,pitchWithRotate:false,touchPitch:false,attributionControl:{compact:true}}); }
+  catch(e){ box.classList.add('hidden'); return; }                       // no WebGL: hide the map, as before
+  m.touchZoomRotate.disableRotation();
+  m.addControl(new gl.NavigationControl({showCompass:false}),'top-right');
+  box._themeObs=new MutationObserver(()=>m.setStyle(STAYS.mapStyle()));  // follow the light/dark toggle live
+  box._themeObs.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
   const prices=pts.filter(x=>!x.h.noPrice).map(x=>x.h.tot).sort((a,b)=>a-b), cut=prices.length?prices[Math.min(2,prices.length-1)]:-1;
-  const pin=(html,cls)=>L.divIcon({className:'st-pin-wrap',html:`<span class="st-pin ${cls}">${html}</span>`,iconSize:null});
-  if(ctr) L.marker(ctr,{icon:pin(`⭐ ${known?'Centre':'Middle'}`,'centre'),zIndexOffset:-1000,keyboard:false,interactive:false}).addTo(m);
+  const pin=(html,cls,title)=>{ const el=document.createElement('div'); el.className='st-pin-wrap';
+    el.innerHTML=`<span class="st-pin ${cls}">${html}</span>`; if(title) el.title=title; return el; };
+  if(ctr) new gl.Marker({element:pin(`⭐ ${known?'Centre':'Middle'}`,'centre'),anchor:'bottom'}).setLngLat(lnglat(ctr)).addTo(m);
   pts.forEach(({h,i,ll})=>{
     const cls=(h.hostel?'hostel':'hotel')+(!h.noPrice&&h.tot<=cut?' cheap':'');
-    L.marker(ll,{icon:pin(h.noPrice?'?':H.esc(H.money(h.tot/c.nights,P.cur)),cls),title:h.name,riseOnHover:true}).addTo(m)
-      .on('click',()=>{ const card=grid.querySelector(`[data-card="${i}"]`); if(!card) return;
-        card.scrollIntoView({behavior:'smooth',block:'center'}); card.classList.remove('flash'); void card.offsetWidth; card.classList.add('flash'); });
+    const el=pin(h.noPrice?'?':H.esc(H.money(h.tot/c.nights,P.cur)),cls,h.name);
+    el.addEventListener('mouseenter',()=>el.style.zIndex=2); el.addEventListener('mouseleave',()=>el.style.zIndex='');
+    el.addEventListener('click',()=>{ const card=grid.querySelector(`[data-card="${i}"]`); if(!card) return;
+      card.scrollIntoView({behavior:'smooth',block:'center'}); card.classList.remove('flash'); void card.offsetWidth; card.classList.add('flash'); });
+    new gl.Marker({element:el,anchor:'bottom'}).setLngLat(lnglat(ll)).addTo(m);
   });
-  m.fitBounds(L.latLngBounds([...pts.map(x=>x.ll),...(ctr?[ctr]:[])]),{padding:[36,36],maxZoom:16});
 }
