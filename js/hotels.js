@@ -92,6 +92,7 @@ async function liveSearch(){
 }
 function renderLive(){
   const box=$('#live'), n=H.diff(H.parse(S.ci),H.parse(S.co)), cur=H.trip().currency;
+  $('#liveMap').classList.add('hidden');                                // shown again below, only for a list of places
   if(!live.key){ box.innerHTML=''; return; }
   $('#liveSub').textContent=`${S.city} · ${H.nice(H.parse(S.ci))} – ${H.nice(H.parse(S.co))} (${n} night${n>1?'s':''})${S.budget?` · up to ${H.money(+S.budget,cur)} / night`:''}`;
   if(live.loading){ box.innerHTML='<div class="loading">Checking hotels and hostels… this can take up to a minute.</div>'; return; }
@@ -100,7 +101,7 @@ function renderLive(){
   const L=STAYS.live(live.list,n,S.budget);
   if(!L.length){ box.innerHTML=`<div class="empty">No places found for ${H.esc(S.city)} on these dates${S.budget?' within your budget':''}. Try another spelling, other dates, or the sites below.</div>`; return; }
   box.innerHTML=L.map((p,i)=>{ const b=STAYS.book(p,opts(S.ci,S.co));
-    return `<div class="item"><div>
+    return `<div class="item" data-card="${i}"><div>
       <div class="t">${p.hostel?'🛏️':'🏨'} ${H.esc(p.name)}${p.rating?`<span class="stay-pill">⭐ ${p.rating}</span>`:''}</div>
       <div class="s">${H.esc(p.type||'Hotel')}${p.source?' · cheapest on '+H.esc(p.source):''}</div></div>
       <div class="row">${p.noPrice?'<div class="hint">no price for these dates</div>':`<div><div class="amt">${H.money(p.tot/n,cur)}<span class="hint"> /night</span></div><div class="hint" style="text-align:right">${H.money(p.tot,cur)} total</div></div>`}
@@ -111,6 +112,10 @@ function renderLive(){
     SL.push({id:Date.now(),city:S.city,name:p.name,site:p.source||'Live price',price:Math.round(p.tot),rating:p.rating?Math.min(10,+(p.rating*2).toFixed(1)):null,
       area:'',link:STAYS.book(p,opts(S.ci,S.co)).url,ci:S.ci,co:S.co,nights:n,cur});
     H.save('shortlist',SL); H.toast('Added to shortlist 💖'); renderShortlist(); b.disabled=true; b.textContent='♥'; });
+  // the same places on a map, around the city centre (or their middle when the centre is unknown)
+  const key=live.key;
+  STAYS.centre(S.city).then(ctr=>{ if(live.key!==key) return;
+    drawStayMap($('#liveMap'),box,L,{nights:n},{cur},ctr||STAYS.mid(L),!!ctr); });
 }
 
 /* a country was typed: its cities side by side, so the cheapest one can be picked and searched */

@@ -44,3 +44,41 @@ test('the server finds a city centre and refuses bad requests', async () => {
     assert.deepStrictEqual(JSON.parse((await server.cityGeo(new URLSearchParams({ q: 'Nowhereville' }))).body), { ok: true, lat: null, lon: null });
   } finally { global.fetch = real; }
 });
+
+/* a fake Leaflet and DOM box, enough for drawStayMap */
+function fakeMapWorld() {
+  const maps = [];
+  const chain = { addTo() { return chain; }, on() { return chain; } };
+  const L = {
+    map() { const m = { removed: false, remove() { m.removed = true; }, fitBounds() {} }; maps.push(m); return m; },
+    tileLayer: () => chain, marker: () => chain, divIcon: () => ({}), latLngBounds: (a) => a,
+  };
+  const box = () => { const cls = new Set(['hidden']);
+    return { isConnected: true, firstElementChild: {}, innerHTML: '', classList: { add: (c) => cls.add(c), remove: (c) => cls.delete(c), contains: (c) => cls.has(c) } }; };
+  return { L, maps, box };
+}
+
+test('two stay maps on one page do not remove each other', async () => {
+  const w = fakeMapWorld();
+  const { drawStayMap } = load('airports.js', 'common.js', 'stays.js', { window: { L: w.L } });
+  const grid = { isConnected: true, querySelector: () => null };
+  const list = [{ name: 'A', tot: 100, gps: { latitude: 41.38, longitude: 2.17 } }];
+  const a = w.box(), b = w.box();
+  await drawStayMap(a, grid, list, { nights: 2 }, { cur: 'EUR' }, null, false);
+  await drawStayMap(b, grid, list, { nights: 2 }, { cur: 'EUR' }, null, false);
+  assert.equal(w.maps.length, 2);
+  assert.equal(w.maps[0].removed, false, 'the first map was removed by the second');
+  assert.ok(!a.classList.contains('hidden') && !b.classList.contains('hidden'));
+  await drawStayMap(a, grid, list, { nights: 2 }, { cur: 'EUR' }, null, false);   // redrawing a box replaces its own map
+  assert.equal(w.maps[0].removed, true);
+  assert.equal(w.maps[1].removed, false);
+});
+
+test('a stay map stays hidden when no place has coordinates', async () => {
+  const w = fakeMapWorld();
+  const { drawStayMap } = load('airports.js', 'common.js', 'stays.js', { window: { L: w.L } });
+  const a = w.box();
+  await drawStayMap(a, { isConnected: true }, [{ name: 'A', tot: 100 }], { nights: 2 }, { cur: 'EUR' }, null, false);
+  assert.ok(a.classList.contains('hidden'));
+  assert.equal(w.maps.length, 0);
+});
