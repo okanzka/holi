@@ -733,7 +733,7 @@ html[data-theme="dark"] .hero.photo{background-color:#000;background-image:var(-
 .hero.small.photo{min-height:480px;padding-top:144px;box-sizing:border-box}
 @media (max-width:560px){.hero.small.photo{min-height:440px;padding-top:104px}}   /* phone: the trip card shows on the first screen */
 @media (max-width:380px){
-  .nav ul a.link span{display:none}.nav ul a.link,.nav ul a.link:not(.active){padding:6px 4px}   /* 320px phones: all seven pages and the theme button fit */
+  .nav ul a.link span{display:none}.nav ul a.link,.nav ul a.link:not(.active){padding:6px 3px}   /* 320px phones: all eight pages and the theme button fit */
   .card{padding:20px 16px}
   input,select,textarea{padding-left:11px;padding-right:11px}   /* "NUE — Nuremberg, Germany" fits */
 }

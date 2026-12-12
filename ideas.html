@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Heybe · Travel ideas</title>
+<meta name="theme-color" content="#f2f5f9">
+<script>try{if(localStorage.getItem('heybe.theme')==='dark'){document.documentElement.dataset.theme='dark';document.querySelector('meta[name=theme-color]').content='#000000';}}catch(e){}</script>
+<link rel="stylesheet" href="css/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✨</text></svg>">
+<link rel="manifest" href="icons/manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Heybe">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<style>
+  .idea-foot{margin-top:auto;padding-top:10px;gap:8px;align-items:center}
+  .idea-card .st-img{height:150px}
+  .idea-from{gap:10px;align-items:end}
+  .idea-from label{flex:1;min-width:220px}
+</style>
+</head>
+<body data-page="ideas">
+<nav class="nav"><div class="wrap">
+  <a class="logo" href="index.html"><span>🌴</span>heybe</a>
+  <ul><li><a class="link" data-page="flights" href="index.html" aria-label="Flights">✈️ <span>Flights</span></a></li>
+      <li><a class="link" data-page="bus" href="bus.html" aria-label="Buses">🚌 <span>Buses</span></a></li>
+      <li><a class="link" data-page="train" href="train.html" aria-label="Trains">🚆 <span>Trains</span></a></li>
+      <li><a class="link" data-page="hotels" href="hotels.html" aria-label="Hotels">🏨 <span>Hotels</span></a></li>
+      <li><a class="link" data-page="things" href="things.html" aria-label="Things to do">🎟️ <span>Things to do</span></a></li>
+      <li><a class="link" data-page="ideas" href="ideas.html" aria-label="Travel ideas">✨ <span>Ideas</span></a></li>
+      <li><a class="link" data-page="calendar" href="calendar.html" aria-label="Calendar">📅 <span>Calendar</span></a></li>
+      <li><a class="link" data-page="help" href="help.html" aria-label="How to use">🧭 <span>How to use</span></a></li></ul>
+</div></nav>
+
+<header class="hero small photo"><div class="wrap">
+  <span class="eyebrow">✨ Travel ideas</span>
+  <h1>Where to go <em>next</em></h1>
+  <p class="lead">The 6 best round trips from home in the next 30 days, cheapest first and one country at a time.</p>
+</div></header>
+
+<main class="wrap lift">
+  <section class="card">
+    <h2><span class="ico">🛫</span>Flying from</h2>
+    <p class="sub" id="ideaInfo">&nbsp;</p>
+    <form id="ideaFrom" class="row idea-from" autocomplete="off"><label class="f w-place">From<input name="from" data-ac placeholder="City or airport, e.g. Nürnberg" maxlength="80"></label><button class="btn primary sm">Find ideas</button></form>
+  </section>
+  <section class="card" style="margin-top:20px">
+    <h2><span class="ico">🔥</span>Top 6 deals</h2>
+    <p class="sub">Tap a deal to see all flights for those dates.</p>
+    <div class="st-grid" id="ideas"></div>
+  </section>
+  <section class="note" style="margin-top:24px">ℹ️ Live Ryanair fares, plus other airlines when the local server has a Travelpayouts token (those prices can be a few days old). Prices are per person; check them before you book.</section>
+</main>
+<footer><div class="s">heybe</div>Somewhere new 🌍</footer>
+
+<script src="js/airports.js"></script>
+<script src="js/common.js"></script>
+<script src="js/ideas.js"></script>
+</body>
+</html>
