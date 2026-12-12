@@ -737,6 +737,11 @@ html[data-theme="dark"] .hero.photo{background-color:#000;background-image:var(-
   .card{padding:20px 16px}
   input,select,textarea{padding-left:11px;padding-right:11px}   /* "NUE — Nuremberg, Germany" fits */
 }
+@media (min-width:381px) and (max-width:560px){
+  .nav ul a.link span{display:none}.nav ul a.link,.nav ul a.link:not(.active){padding:6px 7px}   /* 390–560px phones: the current page's label pushed How to use and the theme button off screen */
+}
+@media (min-width:561px) and (max-width:900px){.nav ul a.link:not(.active) span{display:none}.nav ul a.link:not(.active){padding:7px 8px}}   /* tablets, phones sideways: eight labels do not fit */
+@media (min-width:561px) and (max-width:640px){.nav ul a.link span{display:none}}   /* "Things to do" still pushes the theme button off here */
 /* phone turned sideways: a short hero so the trip card starts on the first screen */
 @media (max-height:500px) and (orientation:landscape){
   .hero.small.photo{min-height:0;padding-top:76px}

@@ -351,6 +351,21 @@ def anywhere_choices(browser, base):
     ctx.close()
 
 
+# the top menu: every page and the theme button on screen (the menu scrolls sideways, so a cut-off item is easy to miss)
+def nav_fits(browser, base):
+    js = """() => { const n = document.querySelector('nav.nav'), u = n.querySelector('ul').getBoundingClientRect();
+      return [...n.querySelectorAll('a.link, .theme-btn')].filter(a => { const r = a.getBoundingClientRect();
+        return r.right > Math.min(innerWidth, a.closest('ul') ? u.right : innerWidth) + 1 || r.left < -1; }).map(a => a.getAttribute('href') || 'theme'); }"""
+    for w in (320, 360, 390, 412, 430, 480, 561, 740, 820, 900, 1280):
+        ctx, page = new_page(browser, base, w)
+        for pg in ('index.html', 'help.html', 'things.html'):
+            page.goto(f'{base}/{pg}')
+            page.wait_for_selector('nav.nav .theme-btn')
+            cut = page.evaluate(js)
+            check(f'menu on {pg} @ {w}px: every page and the theme button on screen', not cut, cut)
+        ctx.close()
+
+
 def main():
     proc, base = start_server()
     try:
@@ -365,6 +380,7 @@ def main():
             party_words(browser, base)
             dropdowns(browser, base)
             anywhere_choices(browser, base)
+            nav_fits(browser, base)
             if LIVE:
                 live_searches(browser, base)
             browser.close()
