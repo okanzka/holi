@@ -53,8 +53,8 @@
         <label class="f w-place meet-only">Friend flies from<input id="meetFrom" data-ac placeholder="e.g. Berlin"></label>
         <label class="f w-place"><span id="toLbl">To</span><input name="to" data-ac data-anywhere required placeholder="Anywhere, or a city"></label>
         <label class="f w-place via-only">Via<input id="viaMid" data-ac data-anywhere placeholder="🌍 Anywhere"></label>
-        <label class="f w-place via-only"><span id="viaLastLbl">Last stop, then home</span><input id="viaLast" data-ac placeholder="e.g. Mallorca"></label>
-        <label class="f w-place open-only">Finish at (B)<input id="viaEnd" data-ac placeholder="e.g. Istanbul"></label>
+        <label class="f w-place via-only"><span id="viaLastLbl">Last stop, then home</span><input id="viaLast" data-ac data-anywhere placeholder="e.g. Mallorca, or 🌍 Anywhere"></label>
+        <label class="f w-place open-only">Finish at (B)<input id="viaEnd" data-ac data-anywhere placeholder="e.g. Istanbul, or 🌍 Anywhere"></label>
         <label class="f w-date"><span id="startLbl">Leave around</span><input type="date" name="start" required></label>
         <label class="f w-date" id="endWrap"><span id="endLbl">Come back around</span><input type="date" name="end"></label>
       </div>
@@ -127,7 +127,7 @@
         <label class="f" id="mcStopsWrap">Cities before the last stop<select id="mcStops"><option value="1">1 city</option><option value="2">2 cities</option></select></label>
         <label class="f">Nights per city (min)<input id="mcMin" type="number" min="1" max="14"></label>
         <label class="f">Nights per city (max)<input id="mcMax" type="number" min="1" max="14"></label>
-        <label class="f"><span id="mcMustLbl">Must visit (optional)</span><input id="mcMust" data-ac placeholder="🌍 Anywhere, or a country/city…"></label>
+        <label class="f"><span id="mcMustLbl">Must visit (optional)</span><input id="mcMust" data-ac data-anywhere placeholder="🌍 Anywhere, or a country/city…"></label>
         <label class="f">Sort by<select id="mcSort"><option value="price">Cheapest</option><option value="long">Longest trip</option><option value="balanced">Best value per night</option></select></label>
         <button class="btn primary" id="mcGo" type="button" style="align-self:end">Find routes 🔀</button>
       </div>

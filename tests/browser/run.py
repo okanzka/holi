@@ -331,6 +331,26 @@ def dropdowns(browser, base):
         ctx.close()
 
 
+# every flights place field offers 🌍 Anywhere (except the exact tickets of My flights and the friend's home)
+def anywhere_choices(browser, base):
+    ctx, page = new_page(browser, base, WIDTHS['phone'])
+    for t, sel in (('via', '#viaLast'), ('open', '#viaLast'), ('open', '#viaEnd'), ('mc', '#mcMust'), ('rt', '#f [name=from]'), ('rt', '#f [name=to]')):
+        page.goto(f'{base}/index.html?trip={t}')
+        page.wait_for_selector('#f button[type=submit]')
+        inp = page.locator(sel)
+        inp.scroll_into_view_if_needed()
+        inp.fill('')
+        inp.type('any', delay=20)
+        page.wait_for_timeout(450)
+        pop = page.locator('.ac.open li.any')
+        check(f'{sel} on {t} offers Anywhere', pop.count() > 0)
+        if pop.count():
+            pop.first.click()
+            check(f'{sel} on {t} takes Anywhere', 'Anywhere' in inp.input_value(), inp.input_value())
+        page.mouse.click(2, 2)
+    ctx.close()
+
+
 def main():
     proc, base = start_server()
     try:
@@ -344,6 +364,7 @@ def main():
             broken_storage(browser, base)
             party_words(browser, base)
             dropdowns(browser, base)
+            anywhere_choices(browser, base)
             if LIVE:
                 live_searches(browser, base)
             browser.close()

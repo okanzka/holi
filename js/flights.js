@@ -444,13 +444,13 @@ let mc={key:'',res:null,loading:false,msg:'',err:null};
 function isVia(t){ return t==='via'||t==='open'; }
 /* the airport typed in "Finish at (B)", or null after telling the user what is wrong */
 function endCode(){ const el=$('#viaEnd'), c=el.value.trim()?H.codeOf(el):'';
-  if(!c||c==='ANY'||H.isCountry(c)){ H.toast('Pick the airport where the trip ends (B), e.g. Istanbul'); el.focus(); return null; }
+  if(!c||H.isCountry(c)){ H.toast('Pick the airport where the trip ends (B), e.g. Istanbul, or 🌍 Anywhere'); el.focus(); return null; }
   return c; }
 function mcParams(){
   const s=H.parse(T.start), e=H.parse(T.end);
   const via=isVia(T.tripType);
   return {mode:via?'via':'mc',from:T.from,last:via?(T.viaLast||null):null,end:T.tripType==='open'?(T.viaEnd||null):null,stops:via?(T.mcStops||1):(T.mcCities||2),outFrom:H.fmt(H.add(s,-flex)),outTo:H.fmt(H.add(s,flex)),latest:H.fmt(H.add(e,flex)),
-    minN:T.mcMin||3,maxN:Math.max(T.mcMin||3,T.mcMax||5),currency:T.currency,noRy:noRyanair,must:via?(T.viaMid||null):(T.mcMust||null)};
+    minN:T.mcMin||3,maxN:Math.max(T.mcMin||3,T.mcMax||5),currency:T.currency,noRy:noRyanair,must:via?(T.viaMid||null):(T.mcMust&&T.mcMust!=='ANY'?T.mcMust:null)};
 }
 async function loadMulti(){
   const p=mcParams(), key=JSON.stringify(p); if(mc.key===key) return;
@@ -952,10 +952,10 @@ document.addEventListener('DOMContentLoaded',()=>{
     let viaPatch={};
     if(isVia(tripType)){
       const vm=$('#viaMid').value.trim()?H.codeOf($('#viaMid')):'ANY', vl=$('#viaLast').value.trim()?H.codeOf($('#viaLast')):'';
-      if(!vl||vl==='ANY'){ H.toast('Pick your last stop before home, e.g. Mallorca'); $('#viaLast').focus(); return; }
+      if(!vl){ H.toast('Pick your last stop before home, e.g. Mallorca, or 🌍 Anywhere'); $('#viaLast').focus(); return; }
       if(vl===from){ H.toast('The last stop must be different from home'); $('#viaLast').focus(); return; }
       viaPatch={viaMid:vm&&vm!=='ANY'?vm:null,viaLast:vl};
-      if(tripType==='open'){ const ve=endCode(); if(!ve) return; if(ve===vl){ H.toast('B must be different from the last stop'); $('#viaEnd').focus(); return; } viaPatch.viaEnd=ve; }
+      if(tripType==='open'){ const ve=endCode(); if(!ve) return; if(ve===vl&&ve!=='ANY'){ H.toast('B must be different from the last stop'); $('#viaEnd').focus(); return; } viaPatch.viaEnd=ve; }
     }
     H.setTrip({...viaPatch,...meetPatch,from,to:tripType==='meet'?(to||'ANY'):(to||T.to),city:H.hotelCity(to||T.to),start:f.start.value,end:f.end.value,flex,tripType,nearby:f.nearby.checked,
       adults:+f.adults.value||1,children:+f.children.value||0,cabin:f.cabin.value,currency:f.currency.value,minNights:+f.minNights.value||0,budget:Math.max(0,+f.budget.value||0),direct:f.direct.checked});
@@ -989,10 +989,10 @@ document.addEventListener('DOMContentLoaded',()=>{
   $('#mcGo').onclick=()=>{ const mn=Math.max(1,+$('#mcMin').value||3), mx=Math.max(mn,+$('#mcMax').value||mn);
     $('#mcMin').value=mn; $('#mcMax').value=mx;
     const vm=$('#viaMid').value.trim()?H.codeOf($('#viaMid')):'ANY', vl=$('#viaLast').value.trim()?H.codeOf($('#viaLast')):'';
-    if(isVia(T.tripType)&&(!vl||vl==='ANY')){ H.toast('Pick your last stop, e.g. Mallorca'); $('#viaLast').focus(); return; }
+    if(isVia(T.tripType)&&!vl){ H.toast('Pick your last stop, e.g. Mallorca, or 🌍 Anywhere'); $('#viaLast').focus(); return; }
     if(isVia(T.tripType)&&vl===T.from){ H.toast('The last stop must be different from home'); return; }
     let ve=T.viaEnd||null;
-    if(T.tripType==='open'){ ve=endCode(); if(!ve) return; if(ve===vl){ H.toast('B must be different from the last stop'); $('#viaEnd').focus(); return; } }
+    if(T.tripType==='open'){ ve=endCode(); if(!ve) return; if(ve===vl&&ve!=='ANY'){ H.toast('B must be different from the last stop'); $('#viaEnd').focus(); return; } }
     mc.key='';   // Find routes always searches again
     H.setTrip({viaMid:vm&&vm!=='ANY'?vm:null,viaLast:vl||null,viaEnd:ve,mcStops:+$('#mcStops').value||1,mcCities:+$('#mcCities').value||2,mcMin:mn,mcMax:mx,mcMust:$('#mcMust').value.trim()?H.codeOf($('#mcMust'))||null:null}); render(); };
   $('#mcStops').addEventListener('change',()=>$('#mcGo').click());
