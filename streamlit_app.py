@@ -12,25 +12,33 @@ from pathlib import Path
 import streamlit as st
 
 ROOT = Path(__file__).parent
-PAGES = ["index.html", "hotels.html", "things.html", "help.html"]
+PAGES = ["index.html", "bus.html", "train.html", "hotels.html", "things.html", "ideas.html", "calendar.html", "help.html"]
 NAV_RE = re.compile(r"""location\.href\s*=\s*(['"])([a-z]+\.html[^'"]*)\1""")
 
 # runs first inside every page: route clicks on local *.html links through the shell
 ROUTER = """<script>
-try{if(parent.__hash)location.hash=parent.__hash;}catch(e){}
+try{if(parent.__hash)location.hash=parent.__hash;window.__qs=parent.__qs||"";}catch(e){}
 document.addEventListener('click',e=>{const a=e.target.closest('a[href]');if(!a)return;
 const h=a.getAttribute('href');if(/^[a-z]+\\.html/.test(h)){e.preventDefault();parent.__go(h);}},true);
 </script>"""
 
 
-@st.cache_data
-def bundle() -> str:
+def version() -> float:
+    """newest change to the site's files: a new push of only CSS or JS still rebuilds the cached bundle"""
+    files = [*ROOT.glob("*.html"), *(ROOT / "js").glob("*.js"), ROOT / "css" / "style.css", *(ROOT / "background-image").glob("*")]
+    return max(p.stat().st_mtime for p in files if p.is_file())
+
+
+@st.cache_data(max_entries=2)
+def bundle(version: float) -> str:
     def esc(s: str) -> str:  # safe inside a <script> block as a JSON literal
         return s.replace("</", "<\\/")
 
     assets = {}
     for f in (ROOT / "js").glob("*.js"):
-        assets[f.name] = NAV_RE.sub(lambda m: f"parent.__go('{m.group(2)}')", f.read_text("utf-8"))
+        js = NAV_RE.sub(lambda m: f"parent.__go('{m.group(2)}')", f.read_text("utf-8"))
+        # srcdoc pages have no query string of their own: links like bus.html?from=… pass it through window.__qs
+        assets[f.name] = js.replace("location.search", "(window.__qs||location.search)")
     css = (ROOT / "css" / "style.css").read_text("utf-8")
     # the pages are served from srcdoc, so a relative image path in the CSS has nowhere to load from:
     # inline every background image the stylesheet references as a data URI
@@ -57,16 +65,21 @@ const P={esc(json.dumps(pages))}, A={esc(json.dumps(assets))}, CSS={esc(json.dum
 const S='<'+'/script>';
 function build(n){{return P[n].replace('<!--CSS-->','<style>'+CSS+'</'+'style>')
   .replace(/<!--JS:([\\w.]+)-->/g,(m,k)=>'<script>'+A[k]+S);}}
-window.__go=u=>{{const [n,h]=u.split('#'); if(P[n]){{window.__hash=h?'#'+h:''; document.getElementById('f').srcdoc=build(n);}}}};
+window.__go=u=>{{const [p,h]=u.split('#'), [n,q]=p.split('?'); if(P[n]){{window.__hash=h?'#'+h:''; window.__qs=q?'?'+q:''; document.getElementById('f').srcdoc=build(n);}}}};
 __go('index.html');
 </script></body></html>"""
 
 
 st.set_page_config(page_title="Heybe", page_icon="🌴", layout="wide")
 st.markdown(
-    "<style>.block-container{padding:0.5rem 0.5rem 0;max-width:100%}"
-    "header[data-testid='stHeader']{display:none}</style>",
+    "<style>.block-container{padding:0.25rem 0.25rem 0;max-width:100%}"
+    "header[data-testid='stHeader'],footer{display:none}"
+    # the site fills the screen (phones too): one scroll, inside the site, and nothing cut off below
+    ".stElementContainer:has(.stIFrame){height:auto!important;flex:0 0 auto!important}"
+    "[data-testid='stVerticalBlock']{gap:0.25rem}"
+    ".stIFrame{height:calc(100dvh - 2.4rem)!important}"
+    "[data-testid='stCaptionContainer']{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}</style>",
     unsafe_allow_html=True,
 )
-st.caption("🧪 Test sürümü: sadece Ryanair fiyatları (Travelpayouts/SerpApi proxy'si Streamlit'te yok).")
-st.iframe(bundle(), height=1100)
+st.caption("🧪 Online: uçuşlarda sadece Ryanair fiyatları")
+st.iframe(bundle(version()), height=1100)
