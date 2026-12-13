@@ -17,7 +17,7 @@ except ImportError:
 ROOT = Path(__file__).resolve().parents[2]
 LIVE = '--live' in sys.argv
 WIDTHS = {'desktop': 1280, 'tablet': 820, 'phone': 390}
-TABS = ['rt', 'ow', 'mc', 'via', 'open', 'meet', 'legs']
+TABS = ['rt', 'ow', 'mc', 'via', 'open', 'meet', 'legs', 'route']
 PAGES = ['index.html', 'bus.html', 'train.html', 'hotels.html', 'things.html', 'calendar.html', 'ideas.html', 'help.html']
 results = []
 sys.stdout.reconfigure(encoding='utf-8')   # Windows console: names with ✕, → and — would crash the run
@@ -64,7 +64,7 @@ def new_page(browser, base, width, storage=None, height=900):
 # the search form: no field over another, nothing sideways, Search at the right end of its row
 LAYOUT = r"""() => {
   const f = document.querySelector('#f'), vis = e => { const s = getComputedStyle(e); return s.display !== 'none' && s.visibility !== 'hidden' && e.offsetWidth > 0; };
-  const items = [...f.querySelectorAll('.frow > *, :scope > .legs-only')].filter(vis), bad = [];
+  const items = [...f.querySelectorAll('.frow > *, :scope > .legs-only, :scope > .route-only')].filter(vis), bad = [];
   for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
     const a = items[i].getBoundingClientRect(), b = items[j].getBoundingClientRect();
     if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1)
@@ -334,10 +334,10 @@ def dropdowns(browser, base):
 # every flights place field offers 🌍 Anywhere (except the exact tickets of My flights and the friend's home)
 def anywhere_choices(browser, base):
     ctx, page = new_page(browser, base, WIDTHS['phone'])
-    for t, sel in (('via', '#viaLast'), ('open', '#viaLast'), ('open', '#viaEnd'), ('mc', '#mcMust'), ('rt', '#f [name=from]'), ('rt', '#f [name=to]')):
+    for t, sel in (('via', '#viaLast'), ('open', '#viaLast'), ('open', '#viaEnd'), ('mc', '#mcMust'), ('route', '#routeRows input'), ('route', '#routeEnd'), ('rt', '#f [name=from]'), ('rt', '#f [name=to]')):
         page.goto(f'{base}/index.html?trip={t}')
         page.wait_for_selector('#f button[type=submit]')
-        inp = page.locator(sel)
+        inp = page.locator(sel).first
         inp.scroll_into_view_if_needed()
         inp.fill('')
         inp.type('any', delay=20)
@@ -349,6 +349,36 @@ def anywhere_choices(browser, base):
             check(f'{sel} on {t} takes Anywhere', 'Anywhere' in inp.input_value(), inp.input_value())
         page.mouse.click(2, 2)
     ctx.close()
+
+
+# Build a route: stops from a link, add and remove stops (at most 5), a tab switch keeps them, the results name them in order
+def route_tab(browser, base):
+    for wn in ('desktop', 'phone'):
+        ctx, page = new_page(browser, base, WIDTHS[wn])
+        page.goto(f'{base}/index.html?trip=route&stops=PMI,MLA,ANY&back=NUE')
+        page.wait_for_selector('#routeRows .route-row')
+        rows = lambda: page.locator('#routeRows .route-row input').evaluate_all('a => a.map(i => i.value)')
+        v = rows()
+        check(f'route @ {wn}: stops come from the link in order', len(v) == 3 and 'Palma' in v[0] and 'Malta' in v[1] and 'Anywhere' in v[2], v)
+        check(f'route @ {wn}: the result title names every stop', page.locator('#mcTitle').inner_text().count('→') == 4, page.locator('#mcTitle').inner_text())
+        for _ in range(4):
+            page.click('#routeAdd')
+        check(f'route @ {wn}: at most 5 stops', len(rows()) == 5, len(rows()))
+        page.locator('#routeRows .route-row').nth(4).locator('.x').click()
+        check(f'route @ {wn}: ✕ removes a stop', len(rows()) == 4)
+        page.click('#tripType button[data-v=rt]')
+        page.click('#tripType button[data-v=route]')
+        check(f'route @ {wn}: a tab switch keeps the stops', len(rows()) == 4 and 'Malta' in rows()[1], rows())
+        page.check('#routeAnyOrder')
+        page.wait_for_timeout(200)
+        check(f'route @ {wn}: Any order searches again and says so', 'any order' in page.locator('#mcTitle').inner_text(), page.locator('#mcTitle').inner_text())
+        page.goto(f'{base}/index.html?trip=route&stops=PMI,MLA&order=any')
+        page.wait_for_selector('#routeRows .route-row')
+        check(f'route @ {wn}: order=any in the link ticks Any order', page.is_checked('#routeAnyOrder'))
+        sideways = page.evaluate(SIDEWAYS)
+        check(f'route @ {wn}: no sideways scroll', not sideways)
+        check(f'route @ {wn}: no script errors', not page.errors, page.errors[:2])
+        ctx.close()
 
 
 # the top menu: every page and the theme button on screen (the menu scrolls sideways, so a cut-off item is easy to miss)
@@ -380,6 +410,7 @@ def main():
             party_words(browser, base)
             dropdowns(browser, base)
             anywhere_choices(browser, base)
+            route_tab(browser, base)
             nav_fits(browser, base)
             if LIVE:
                 live_searches(browser, base)

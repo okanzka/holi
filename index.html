@@ -39,7 +39,7 @@
   <section class="card">
     <div class="row" style="margin-bottom:16px">
       <h2 style="margin:0"><span class="ico">🧭</span>Your trip</h2><span class="spacer"></span>
-      <div class="seg" id="tripType"><button type="button" data-v="rt">Round trip</button><button type="button" data-v="ow">One way</button><button type="button" data-v="mc">🔀 Multi-city</button><button type="button" data-v="via">🧭 ? → Last stop → Home</button><button type="button" data-v="open">🛬 ? → Last stop → B</button><button type="button" data-v="meet">👥 Meet up</button><button type="button" data-v="legs">✈️ My flights</button></div>
+      <div class="seg" id="tripType"><button type="button" data-v="rt">Round trip</button><button type="button" data-v="ow">One way</button><button type="button" data-v="mc">🔀 Multi-city</button><button type="button" data-v="via">🧭 ? → Last stop → Home</button><button type="button" data-v="open">🛬 ? → Last stop → B</button><button type="button" data-v="meet">👥 Meet up</button><button type="button" data-v="legs">✈️ My flights</button><button type="button" data-v="route">🗺️ Build a route</button></div>
     </div>
     <form id="f" class="fsearch">
       <div class="f legs-only"><span class="lbl">Your flights, in order (they don't have to connect: cover a gap by train or bus)</span>
@@ -58,6 +58,12 @@
         <label class="f w-date"><span id="startLbl">Leave around</span><input type="date" name="start" required></label>
         <label class="f w-date" id="endWrap"><span id="endLbl">Come back around</span><input type="date" name="end"></label>
       </div>
+      <!-- build a route: the stops after From, in order, then where the last flight lands -->
+      <div class="f route-only"><span class="lbl">Your stops after From, in order: a city, a country or 🌍 Anywhere (the cheapest fares pick it)</span>
+        <div id="routeRows" class="leg-rows"></div>
+        <div class="route-foot"><button type="button" class="btn ghost sm" id="routeAdd">+ Add stop</button>
+          <label class="check route-order"><input type="checkbox" id="routeAnyOrder"> 🔀 Any order: try my stops in every order, cheapest first</label>
+          <label class="f w-place route-back">🏁 Last flight back to<input id="routeEnd" data-ac data-anywhere placeholder="Home (same as From), a city or 🌍 Anywhere"></label></div></div>
       <!-- how flexible, and who travels -->
       <div class="frow">
         <label class="f w-flex">Flexibility (days before &amp; after)

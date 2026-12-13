@@ -185,7 +185,7 @@ const alOf=d=>H.alOf(d);
 let noRyanair=false;                                // the "Hide Ryanair" switch, kept across searches
 const fareOf=v=>H.pickFare(v,{noRyanair,sel:any.alSel});   // one-route view: the fare to show for a day
 /* the Airlines menu or chips changed: redraw whichever view is on screen */
-const alChanged=()=>{ if(T.tripType==='legs'){ renderLegs(); loadLegs().catch(quiet); } else if(T.tripType==='meet'){ renderMeet(); loadMeet().catch(quiet); } else if(T.tripType==='mc'||isVia(T.tripType)){ renderMulti(); loadMulti().catch(quiet); }   /* "Without Ryanair" searches again without Ryanair */ else if(H.isDealMode(T)) renderAnywhere(); else { renderRoute(); renderCal(); } };
+const alChanged=()=>{ if(T.tripType==='legs'){ renderLegs(); loadLegs().catch(quiet); } else if(T.tripType==='meet'){ renderMeet(); loadMeet().catch(quiet); } else if(isMulti(T.tripType)){ renderMulti(); loadMulti().catch(quiet); }   /* "Without Ryanair" searches again without Ryanair */ else if(H.isDealMode(T)) renderAnywhere(); else { renderRoute(); renderCal(); } };
 const shown=()=>noRyanair?any.deals.map(d=>H.isRyanair(d)?d.alt:d).filter(Boolean):any.deals;
 /* airline logo(s): both when the way back is a different airline (two one-way tickets) */
 const alLogos=d=>H.alLogo(alOf(d),true)+(d.inAirline&&d.inAirline!==alOf(d)?' + '+H.alLogo(d.inAirline,true):'');
@@ -442,6 +442,9 @@ function renderFares(){
 let mc={key:'',res:null,loading:false,msg:'',err:null};
 /* 'via' = A → ? → last stop → home; 'open' = the same, but the last flight goes on to another airport B */
 function isVia(t){ return t==='via'||t==='open'; }
+/* every tab whose results show in the multi-city panel; 'route' = Build a route: the user's own stops in order */
+function isMulti(t){ return t==='mc'||t==='route'||isVia(t); }
+const fixedStop=s=>!!s&&s!=='ANY'&&!H.isCountry(s);
 /* the airport typed in "Finish at (B)", or null after telling the user what is wrong */
 function endCode(){ const el=$('#viaEnd'), c=el.value.trim()?H.codeOf(el):'';
   if(!c||H.isCountry(c)){ H.toast('Pick the airport where the trip ends (B), e.g. Istanbul, or 🌍 Anywhere'); el.focus(); return null; }
@@ -449,6 +452,8 @@ function endCode(){ const el=$('#viaEnd'), c=el.value.trim()?H.codeOf(el):'';
 function mcParams(){
   const s=H.parse(T.start), e=H.parse(T.end);
   const via=isVia(T.tripType);
+  if(T.tripType==='route') return {mode:'route',from:T.from,stops:(T.routeStops&&T.routeStops.length?T.routeStops:['ANY']).slice(0,5),end:T.routeEnd||null,anyOrder:!!T.routeAnyOrder,
+    outFrom:H.fmt(H.add(s,-flex)),outTo:H.fmt(H.add(s,flex)),latest:H.fmt(H.add(e,flex)),minN:T.mcMin||3,maxN:Math.max(T.mcMin||3,T.mcMax||5),currency:T.currency,noRy:noRyanair};
   return {mode:via?'via':'mc',from:T.from,last:via?(T.viaLast||null):null,end:T.tripType==='open'?(T.viaEnd||null):null,stops:via?(T.mcStops||1):(T.mcCities||2),outFrom:H.fmt(H.add(s,-flex)),outTo:H.fmt(H.add(s,flex)),latest:H.fmt(H.add(e,flex)),
     minN:T.mcMin||3,maxN:Math.max(T.mcMin||3,T.mcMax||5),currency:T.currency,noRy:noRyanair,must:via?(T.viaMid||null):(T.mcMust&&T.mcMust!=='ANY'?T.mcMust:null)};
 }
@@ -458,7 +463,7 @@ async function loadMulti(){
   if(T.tripType==='open'&&!p.end){ mc={key,res:null,loading:false,msg:'',err:'Pick where the trip ends (B, e.g. Istanbul) in the form above, then press Search.'}; renderMulti(); return; }
   mc={key,res:null,loading:true,msg:'Starting…',err:null}; renderMulti();
   const signal=NET.begin('mc');
-  try{ const r=await (p.mode==='via'?MULTI.viaLoop:MULTI.search)({...p,signal},m=>{ if(mc.key===key){ mc.msg=m; renderMulti(); } }); if(mc.key!==key||signal.aborted) return; mc.res=r; mc.note=r.note||null; }
+  try{ const r=await (p.mode==='route'?MULTI.route:p.mode==='via'?MULTI.viaLoop:MULTI.search)({...p,signal},m=>{ if(mc.key===key){ mc.msg=m; renderMulti(); } }); if(mc.key!==key||signal.aborted) return; mc.res=r; mc.note=r.note||null; }
   catch(e){ if(mc.key!==key||signal.aborted) return; mc.err='Could not load flights. Check your internet connection and try again.'; }
   mc.loading=false; renderMulti();
 }
@@ -485,11 +490,17 @@ function mcSorted(){
 }
 function renderMulti(){
   const p=mcParams();
-  const via=p.mode==='via', nLegs=via?p.stops+2:p.stops+1, lastName=via?H.cityOf(p.last):'', endName=H.cityOf(p.end||p.from);
-  $('#mcIco').textContent=p.end?'🛬':via?'🧭':'🔀';
+  const via=p.mode==='via', route=p.mode==='route', nLegs=route?p.stops.length+1:via?p.stops+2:p.stops+1, lastName=via?H.cityOf(p.last):'', endName=H.cityOf(p.end||p.from);
+  $('#mcIco').textContent=route?'🗺️':p.end?'🛬':via?'🧭':'🔀';
+  if(route){ const nm=c=>c==='ANY'?'?':H.cityOf(c), open=p.stops.filter(c=>!fixedStop(c)).length, home=!p.end||p.end===p.from;
+    $('#mcTitle').textContent=p.anyOrder?`${H.cityOf(p.from)} → ${p.stops.map(nm).join(' · ')} (any order) → ${p.end==='ANY'?'?':endName}`:[H.cityOf(p.from),...p.stops.map(nm),p.end==='ANY'?'?':endName].join(' → ');
+    $('#mcSub').innerHTML=`Start in <b>${H.esc(H.cityOf(p.from))}</b>, visit your ${p.stops.length} stop${p.stops.length>1?'s':''} ${p.anyOrder?'in the cheapest order':'in this order'}${open?` (the cheapest fares pick ${open===1?'the open one':'the '+open+' open ones'})`:''}, then fly ${p.end==='ANY'?'on to the cheapest place':home?`home to <b>${H.esc(endName)}</b>`:`to <b>${H.esc(endName)}</b>`}. Every leg is a direct flight.`;
+  }
+  else {
   $('#mcTitle').textContent=via?`${H.cityOf(p.from)} → ${p.stops===2?'? → ?':'?'} → ${lastName} → ${endName}`:p.stops===1?'One city, one trip':`${p.stops===2?'Two':'Three'} cities, one trip`;
   $('#mcSub').innerHTML=via?`Start in <b>${H.esc(H.cityOf(p.from))}</b>, let the fares pick ${p.stops===1?'a city':'two cities'}${p.must?` (in ${H.esc(H.cityOf(p.must))})`:''}, then spend your last nights in <b>${H.esc(lastName)}</b> and fly ${p.end?`on to <b>${H.esc(endName)}</b>`:`home to ${H.esc(endName)}`}. Every leg is a direct flight.`:`Fly from <b>${H.esc(H.cityOf(T.from))}</b> to ${p.stops===1?'a city, stay a few nights':`${p.stops} cities in a row, a few nights in each`}, then fly home. Every leg is a direct flight, and you always end up back home.`;
-  $('#mcWindow').textContent=`Leaving ${H.short(H.parse(p.outFrom))}–${H.short(H.parse(p.outTo))}, ${p.end?'in '+endName:'home'} by ${H.nice(H.parse(p.latest))}, ${p.minN}–${p.maxN} nights in each city${p.must?`, visiting ${H.cityOf(p.must)}`:''}. Prices per person, all ${nLegs} flights.`;
+  }
+  $('#mcWindow').textContent=`Leaving ${H.short(H.parse(p.outFrom))}–${H.short(H.parse(p.outTo))}, ${p.end==='ANY'?'done':p.end&&p.end!==p.from?'in '+endName:'home'} by ${H.nice(H.parse(p.latest))}, ${p.minN}–${p.maxN} nights in each city${p.must?`, visiting ${H.cityOf(p.must)}`:''}. Prices per person, all ${nLegs} flights.`;
   if(mc.loading){ $('#mcPicks').innerHTML=`<div class="loading" style="grid-column:1/-1">${H.esc(mc.msg)}</div>`; $('#mcList').innerHTML=''; return; }
   if(mc.err){ $('#mcPicks').innerHTML=`<div class="empty" style="grid-column:1/-1">${H.esc(mc.err)}</div>`; $('#mcList').innerHTML=''; return; }
   // a search without Ryanair still lists Ryanair (unticked), so it can be ticked back on
@@ -498,8 +509,9 @@ function renderMulti(){
   if(!all.length){ $('#mcPicks').innerHTML=`<div class="empty" style="grid-column:1/-1">${mc.note?H.esc(mc.note)+' ':''}${nAll&&!fl.length?`All ${nAll} routes were hidden by the Airlines filter. `:''}${fl.length?`All ${fl.length} routes were hidden by the visa filter. Tick more visa types in the 🛂 Visa filter. `:''}No routes fit these dates. Try more flexibility (±3), a later "come back" date, or fewer nights per city.</div>`; $('#mcList').innerHTML=''; return; }
   // picks: cheapest, then the cheapest with two different cities, then the longest trip under the median price
   const L=mcSorted(), byPrice=[...all].sort((a,b)=>a.total-b.total), picks=[byPrice[0]];
-  const cut=via?-2:-1;   // a fixed last stop is shared by every route, so compare only the cities picked by fares
-  const fresh=it=>!picks.some(q=>q.legs.slice(0,cut).some(l=>it.legs.slice(0,cut).some(m=>m.to===l.to)));
+  // a stop the user fixed is shared by every route, so compare only the cities picked by fares
+  const free=it=>it.legs.slice(0,via?-2:-1).map(l=>l.to).filter(c=>!route||!p.stops.includes(c));
+  const fresh=it=>!picks.some(q=>free(q).some(c=>free(it).includes(c)));
   const second=byPrice.find(fresh); if(second) picks.push(second);
   const med=byPrice[Math.floor(byPrice.length/2)].total;
   const third=[...all].filter(it=>it.total<=med&&fresh(it)).sort((a,b)=>nightsOf(b)-nightsOf(a)||a.total-b.total)[0]; if(third) picks.push(third);
@@ -559,6 +571,39 @@ function readLegs(){
   }
   return rows.map(({from,to,day})=>({from,to,day}));
 }
+/* =====================================================================
+   BUILD A ROUTE — the stops after From, in order (a city, a country or 🌍 Anywhere), then where the last flight lands
+   ===================================================================== */
+function renderRouteRows(list){
+  const box=$('#routeRows'); box.innerHTML='';
+  list.forEach((c,i)=>{ const r=document.createElement('div'); r.className='route-row';
+    r.innerHTML=`<span class="n">${i+1}</span><input data-ac data-anywhere placeholder="🌍 Anywhere, a city or a country" aria-label="Stop ${i+1}">
+      <button type="button" class="btn ghost sm x" title="Remove this stop" aria-label="Remove stop ${i+1}">✕</button>`;
+    const inp=r.querySelector('input'); attachAutocomplete(inp); if(c) setAirport(inp,c);
+    r.querySelector('.x').onclick=()=>{ const cur=routeCodes(); cur.splice(i,1); renderRouteRows(cur.length?cur:['ANY']); };
+    box.appendChild(r); });
+}
+/* an empty stop means Anywhere; typed text that matches nothing gives '' */
+const readRouteRows=()=>[...document.querySelectorAll('#routeRows .route-row input')].map(el=>({code:el.value.trim()?H.codeOf(el):'ANY',el}));
+const routeCodes=()=>readRouteRows().map(r=>r.code);
+/* the stops and the last flight's airport, or null after telling the user what to fix */
+function readRoute(from){
+  const rows=readRouteRows(), ee=$('#routeEnd'), end=ee.value.trim()?H.codeOf(ee):null, back=end||from;
+  for(const [i,r] of rows.entries()){
+    if(!r.code){ H.toast(`Stop ${i+1}: pick a city, a country or 🌍 Anywhere`); r.el.focus(); return null; }
+    const prev=i?rows[i-1].code:from;
+    if(fixedStop(r.code)&&r.code===prev){ H.toast(i?`Stop ${i+1} is the same as stop ${i}`:'Stop 1 is the same as From'); r.el.focus(); return null; }
+  }
+  if(ee.value.trim()&&(!end||H.isCountry(end))){ H.toast('Last flight back to: pick a city, or 🌍 Anywhere'); ee.focus(); return null; }
+  const anyOrder=$('#routeAnyOrder').checked, codes=rows.map(r=>r.code);
+  if(anyOrder){ const bad=rows.find((r,i)=>fixedStop(r.code)&&(r.code===from||r.code===back||codes.indexOf(r.code)!==i));
+    if(bad){ H.toast(`${H.cityOf(bad.code)} is listed twice, or is where you start or end: remove it`); bad.el.focus(); return null; }
+    return {routeStops:codes,routeEnd:end,routeAnyOrder:true}; }
+  const last=rows[rows.length-1].code;
+  if(fixedStop(last)&&last===back){ H.toast(`The last stop is already ${H.cityOf(back)}: remove it, or fly back somewhere else`); rows[rows.length-1].el.focus(); return null; }
+  return {routeStops:codes,routeEnd:end,routeAnyOrder:false};
+}
+
 async function loadLegs(){
   const p=legsParams(), key=JSON.stringify(p); if(mine.key===key) return;
   if(!p.legs.length){ mine={key,res:null,loading:false,msg:'',err:'Add your flights in the form above, then press Search.'}; renderLegs(); return; }
@@ -827,7 +872,7 @@ function searchAgain(){ any.key=''; live.key=''; mc.key=''; meet.key=''; mine.ke
 const quiet=e=>{ if(!/cancelled/.test(e&&e.message)) console.warn(e); };   // a superseded search is not an error
 function render(){
   T=H.trip(); flex=T.flex; tripType=T.tripType;
-  const isMc=T.tripType==='mc'||isVia(T.tripType), isMeet=T.tripType==='meet';
+  const isMc=isMulti(T.tripType), isMeet=T.tripType==='meet';
   $('#multiMode').classList.toggle('hidden',!isMc); $('#meetMode').classList.toggle('hidden',!isMeet); $('#legsMode').classList.toggle('hidden',T.tripType!=='legs');
   if(T.tripType==='legs'){
     $('#anyMode').classList.add('hidden'); $('#routeMode').classList.add('hidden');
@@ -844,7 +889,8 @@ function render(){
   }
   if(isMc){
     $('#anyMode').classList.add('hidden'); $('#routeMode').classList.add('hidden');
-    $('#routeTitle').innerHTML=isVia(T.tripType)?`${H.esc(H.cityOf(T.from))} <em>→ ? →</em> ${H.esc(T.viaLast?H.cityOf(T.viaLast):'last stop')} <em>→</em> ${T.tripType==='open'?H.esc(T.viaEnd?H.cityOf(T.viaEnd):'B'):'home'}`:`${H.esc(H.cityOf(T.from))} <em>→ ${T.mcCities||2} cit${(T.mcCities||2)===1?'y':'ies'} →</em> home`;
+    $('#routeTitle').innerHTML=T.tripType==='route'?(T.routeAnyOrder?'🔀 ':'')+[H.esc(H.cityOf(T.from)),...(T.routeStops||['ANY']).map(c=>c==='ANY'?'?':H.esc(H.cityOf(c))),T.routeEnd==='ANY'?'?':H.esc(T.routeEnd?H.cityOf(T.routeEnd):'home')].join(' <em>→</em> ')
+      :isVia(T.tripType)?`${H.esc(H.cityOf(T.from))} <em>→ ? →</em> ${H.esc(T.viaLast?H.cityOf(T.viaLast):'last stop')} <em>→</em> ${T.tripType==='open'?H.esc(T.viaEnd?H.cityOf(T.viaEnd):'B'):'home'}`:`${H.esc(H.cityOf(T.from))} <em>→ ${T.mcCities||2} cit${(T.mcCities||2)===1?'y':'ies'} →</em> home`;
     $('#routeSub').textContent=`${H.nice(H.parse(T.start))} – ${H.nice(H.parse(T.end))} · ±${T.flex} days · ${T.adults} adult${T.adults>1?'s':''}${T.children?' + '+T.children+(T.children>1?' children':' child'):''}`;
     stopOthers('mc'); renderMulti(); loadMulti().catch(quiet); return;
   }
@@ -862,7 +908,10 @@ document.addEventListener('DOMContentLoaded',()=>{
   Object.assign(patch,H.urlPatch(qp));
   if(patch.to) patch.city=H.hotelCity(patch.to);
   if(/^(week|month)$/.test(qp.get('cal')||'')) cal.view=qp.get('cal');
-  if(/^(rt|ow|mc|via|open|meet|legs)$/.test(qp.get('trip')||'')) patch.tripType=qp.get('trip');
+  if(/^(rt|ow|mc|via|open|meet|legs|route)$/.test(qp.get('trip')||'')) patch.tripType=qp.get('trip');
+  { const st=String(qp.get('stops')||'').toUpperCase().split(',').filter(c=>c==='ANY'||AP.byCode(c)).slice(0,5); if(st.length) patch.routeStops=st; }   // ?trip=route&stops=PMI,MLA,ANY
+  { const bk=String(qp.get('back')||'').toUpperCase(); if(bk==='ANY'||AP.byCode(bk)) patch.routeEnd=bk; }
+  if(qp.get('order')==='any') patch.routeAnyOrder=true;   // ?trip=route&order=any
   { const fin=String(qp.get('finish')||'').toUpperCase(); if(AP.byCode(fin)) patch.viaEnd=fin; }   // ?trip=open&finish=IST
   { const fr=String(qp.get('friend')||'').toUpperCase(); if(AP.byCode(fr)) patch.meetFrom=fr; }   // ?trip=meet&friend=BER
   if(qp.get('visa')) patch.visaSel=qp.get('visa').split(',').filter(k=>VISA.ALL.includes(k));
@@ -878,6 +927,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     put($('#viaMid'),T.viaMid||'ANY'); put($('#viaLast'),T.viaLast); put($('#viaEnd'),T.viaEnd); put($('#meetFrom'),T.meetFrom);
     $('#mcStops').value=T.mcStops||1; $('#mcCities').value=T.mcCities||2; $('#mcMin').value=T.mcMin||3; $('#mcMax').value=T.mcMax||5; put($('#mcMust'),T.mcMust);
     renderLegRows(T.legs&&T.legs.length?T.legs:[{from:T.from!=='ANY'?T.from:''},{}]); $('#legGap').value=T.legGap==null?1:T.legGap;
+    renderRouteRows(T.routeStops&&T.routeStops.length?T.routeStops:['ANY','ANY']); put($('#routeEnd'),T.routeEnd); $('#routeAnyOrder').checked=!!T.routeAnyOrder;
   }
   fillForm();
   /* what the form holds now, searched or not, so a tab switch keeps unsent edits too */
@@ -885,19 +935,21 @@ document.addEventListener('DOMContentLoaded',()=>{
   const formSnap=()=>({from:codeIf(f.from)||T.from,to:codeIf(f.to)||'ANY',start:f.start.value||T.start,end:f.end.value||T.end,flex,
     nearby:f.nearby.checked,direct:f.direct.checked,minNights:+f.minNights.value||0,budget:Math.max(0,+f.budget.value||0),
     viaMid:noAny(codeIf($('#viaMid'))),viaLast:noAny(codeIf($('#viaLast'))),viaEnd:noAny(codeIf($('#viaEnd'))),meetFrom:noAny(codeIf($('#meetFrom'))),
-    legs:readLegRows().filter(l=>l.from&&l.to).map(({from,to,day})=>({from,to,day})),legGap:(g=>Number.isFinite(g)?g:1)(parseInt($('#legGap').value,10))});
+    legs:readLegRows().filter(l=>l.from&&l.to).map(({from,to,day})=>({from,to,day})),legGap:(g=>Number.isFinite(g)?g:1)(parseInt($('#legGap').value,10)),
+    routeStops:routeCodes().map(c=>c||'ANY'),routeEnd:codeIf($('#routeEnd')),routeAnyOrder:$('#routeAnyOrder').checked});
   const pills=[...document.querySelectorAll('#flexPills button')], segs=[...document.querySelectorAll('#tripType button')];
   const paint=()=>{ pills.forEach(b=>b.classList.toggle('on',+b.dataset.v===flex)); segs.forEach(b=>b.classList.toggle('on',b.dataset.v===tripType));
     $('#endWrap').style.display=tripType==='ow'?'none':'';
     // multi-city starts and ends at home, so "To" and the swap button don't apply
-    const mcOn=tripType==='mc', viaOn=isVia(tripType), openOn=tripType==='open';
-    // multi-city and the via route start and end at home: the route row below replaces "To"
-    f.to.closest('label').style.display=(mcOn||viaOn)?'none':''; $('#swap').style.display=(mcOn||viaOn)?'none':'';
+    const mcOn=tripType==='mc', viaOn=isVia(tripType), openOn=tripType==='open', routeOn=tripType==='route', multiOn=isMulti(tripType);
+    // multi-city, the via route and Build a route start at home: the route row below replaces "To"
+    f.to.closest('label').style.display=multiOn?'none':''; $('#swap').style.display=multiOn?'none':'';
+    document.querySelectorAll('.route-only').forEach(el=>el.style.display=routeOn?'':'none');
     document.querySelectorAll('.via-only').forEach(el=>el.style.display=viaOn?'':'none'); document.querySelectorAll('.open-only').forEach(el=>el.style.display=openOn?'':'none');
-    $('#viaLastLbl').textContent=openOn?'Last stop':'Last stop, then home'; $('#mcMustLbl').parentNode.style.display=viaOn?'none':'';
-    f.nearby.closest('label').style.display=(mcOn||viaOn)?'none':'';
-    f.budget.closest('label').style.display=(mcOn||viaOn)?'none':'';   // the budget applies to Anywhere and country searches
-    $('#mcStopsWrap').style.display=viaOn?'':'none'; $('#mcCitiesWrap').style.display=viaOn?'none':'';
+    $('#viaLastLbl').textContent=openOn?'Last stop':'Last stop, then home'; $('#mcMustLbl').parentNode.style.display=mcOn?'':'none';
+    f.nearby.closest('label').style.display=multiOn?'none':'';
+    f.budget.closest('label').style.display=multiOn?'none':'';   // the budget applies to Anywhere and country searches
+    $('#mcStopsWrap').style.display=viaOn?'':'none'; $('#mcCitiesWrap').style.display=mcOn?'':'none';
     // meet-up: you + a friend's home city, "To" is where you meet (or Anywhere); each flies home
     const meetOn=tripType==='meet', toL=f.to.closest('label');
     document.querySelectorAll('.meet-only').forEach(el=>el.style.display=meetOn?'':'none');
@@ -934,7 +986,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     const from=H.codeOf(f.from), to=H.codeOf(f.to);
     if(!from){ H.toast('Pick where you fly from, or choose 🌍 Anywhere'); f.from.focus(); return; }
     if(from==='ANY'&&(to==='ANY'||tripType==='mc')){ H.toast(tripType==='mc'?'Multi-city needs a home airport (e.g. NUE)':'Pick a city or country on at least one side'); f.from.focus(); return; }
-    if(isVia(tripType)&&(from==='ANY'||H.isCountry(from))){ H.toast('Pick your home airport in From (e.g. NUE)'); f.from.focus(); return; }
+    if((isVia(tripType)||tripType==='route')&&(from==='ANY'||H.isCountry(from))){ H.toast('Pick your home airport in From (e.g. NUE)'); f.from.focus(); return; }
     let meetPatch={};
     if(tripType==='meet'){
       const mf=$('#meetFrom').value.trim()?H.codeOf($('#meetFrom')):'';
@@ -946,10 +998,11 @@ document.addEventListener('DOMContentLoaded',()=>{
       meetPatch={meetFrom:mf};
     }
     if(tripType==='mc'&&H.isCountry(from)){ H.toast('Multi-city needs a home airport (e.g. NUE), not a whole country'); f.from.focus(); return; }
-    if(!to&&tripType!=='mc'&&tripType!=='meet'){ H.toast('Pick a destination, or choose 🌍 Anywhere'); f.to.focus(); return; }
+    if(!to&&tripType!=='mc'&&tripType!=='meet'&&tripType!=='route'){ H.toast('Pick a destination, or choose 🌍 Anywhere'); f.to.focus(); return; }
     if(!f.start.value||f.start.value<H.fmt(new Date())){ H.toast('Pick a departure date from today on'); f.start.focus(); return; }
     if(tripType!=='ow'&&f.end.value<=f.start.value){ H.toast('Return must be after departure'); return; }
     let viaPatch={};
+    if(tripType==='route'){ const r=readRoute(from); if(!r) return; viaPatch=r; }
     if(isVia(tripType)){
       const vm=$('#viaMid').value.trim()?H.codeOf($('#viaMid')):'ANY', vl=$('#viaLast').value.trim()?H.codeOf($('#viaLast')):'';
       if(!vl){ H.toast('Pick your last stop before home, e.g. Mallorca, or 🌍 Anywhere'); $('#viaLast').focus(); return; }
@@ -988,6 +1041,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   ['#meetQ','#meetGap','#meetMax'].forEach(s=>$(s).addEventListener('input',()=>{ if(!meet.loading&&meet.res) renderMeetList(); }));
   $('#mcGo').onclick=()=>{ const mn=Math.max(1,+$('#mcMin').value||3), mx=Math.max(mn,+$('#mcMax').value||mn);
     $('#mcMin').value=mn; $('#mcMax').value=mx;
+    if(T.tripType==='route'){ const r=readRoute(T.from); if(!r) return; mc.key=''; H.setTrip({...r,mcMin:mn,mcMax:mx}); render(); return; }
     const vm=$('#viaMid').value.trim()?H.codeOf($('#viaMid')):'ANY', vl=$('#viaLast').value.trim()?H.codeOf($('#viaLast')):'';
     if(isVia(T.tripType)&&!vl){ H.toast('Pick your last stop, e.g. Mallorca, or 🌍 Anywhere'); $('#viaLast').focus(); return; }
     if(isVia(T.tripType)&&vl===T.from){ H.toast('The last stop must be different from home'); return; }
@@ -995,6 +1049,9 @@ document.addEventListener('DOMContentLoaded',()=>{
     if(T.tripType==='open'){ ve=endCode(); if(!ve) return; if(ve===vl&&ve!=='ANY'){ H.toast('B must be different from the last stop'); $('#viaEnd').focus(); return; } }
     mc.key='';   // Find routes always searches again
     H.setTrip({viaMid:vm&&vm!=='ANY'?vm:null,viaLast:vl||null,viaEnd:ve,mcStops:+$('#mcStops').value||1,mcCities:+$('#mcCities').value||2,mcMin:mn,mcMax:mx,mcMust:$('#mcMust').value.trim()?H.codeOf($('#mcMust'))||null:null}); render(); };
+  $('#routeAdd').onclick=()=>{ const cur=routeCodes(); if(cur.length>=5){ H.toast('Up to 5 stops'); return; }
+    renderRouteRows([...cur,'ANY']); };   // the new stop is Anywhere; no focus, so its suggestions don't cover the button
+  $('#routeAnyOrder').addEventListener('change',()=>{ if(tripType==='route') submit(); });   // ticking Any order searches again
   $('#mcStops').addEventListener('change',()=>$('#mcGo').click());
   $('#mcCities').addEventListener('change',()=>$('#mcGo').click());
   ['#viaMid','#viaLast','#viaEnd'].forEach(s=>$(s).addEventListener('change',()=>{ if(isVia(tripType)&&$('#viaLast').value.trim()&&(tripType!=='open'||$('#viaEnd').value.trim())) submit(); }));
