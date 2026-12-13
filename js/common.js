@@ -712,12 +712,15 @@ MULTI.viaLoop = async function(o,progress=()=>{}){
    (the fares pick). o.end: where the last flight lands (default home; "ANY": the cheapest place from the last stop).
    A stop typed as an airport reads that pair's daily fares; a country/Anywhere stop reads every flight out of the city before,
    keeping only cities that fly on to the next fixed stop. Each step keeps the cheapest partial routes
-   (at most 4 per city, 15 cities, 30 before the last flight), so the request count stays sane. Every leg is a direct flight. */
+   (at most 4 per city, 15 cities, 30 before the last flight), so the request count stays sane. Every leg is a direct flight.
+   o.nights: nights per stop, in the same order as o.stops (empty = minN..maxN); with anyOrder they move with their stop. */
 MULTI.route = async function(o,progress=()=>{}){
   const specs=(o.stops||[]).slice(0,5).map(s=>s||'ANY'), n=specs.length;
   if(!n) return {itineraries:[],checked:{},note:'Add at least one stop.'};
   const anyEnd=o.end==='ANY', end=anyEnd?null:(o.end||o.from);
   const minN=Math.max(1,o.minN||3), maxN=Math.max(minN,o.maxN||5);
+  // each stop with its own stay: exactly the nights the user gave, or minN..maxN
+  const items=specs.map((sp,i)=>{ const k=Math.min(30,Math.max(0,parseInt((o.nights||[])[i],10)||0)); return {s:sp,lo:k||minN,hi:k||maxN,key:sp+'/'+k}; });
   const t=new Date(); t.setHours(0,0,0,0);
   const outFrom=H.parse(o.outFrom)<t?H.fmt(t):o.outFrom;
   const months=[]; { let d=H.parse(outFrom); d.setDate(1); while(d<=H.parse(o.latest)){ months.push(H.fmt(d)); d=new Date(d.getFullYear(),d.getMonth()+1,1); } }
@@ -729,54 +732,54 @@ MULTI.route = async function(o,progress=()=>{}){
   const legP=(a,b,p)=>{ const to=p.to||b; return {from:a,to,city:H.cityOf(to),country:'',dep:p.dep,arr:p.arr,price:p.price,flight:p.flight||null,airline:p.airline||'FR',src:p.src||'ryanair',link:p.link||null,alt:p.alt?legP(a,b,{...p.alt,alt:null}):null}; };
   // cities with a direct flight to `code` (read from its own routes); null = unknown, then nothing is filtered out
   const nets={}, netOf=code=>nets[code]||(nets[code]=MLEGS.oneWays({...q,from:code,outFrom,outTo:o.latest},true).then(r=>new Set(r.map(d=>d.dest)),()=>null));
-  // leg i leaves minN..maxN days after the last arrival (the first one in the leave window), with room for the stays still to come
-  const winOf=(p,i)=>{ const lo=i?plus(p.arr,minN):outFrom, hi0=i?plus(p.arr,maxN):o.outTo, lim=plus(o.latest,-minN*(n-i)), hi=hi0<lim?hi0:lim; return lo>hi?null:[lo,hi]; };
+  // leg i leaves after the stay in the city reached last (the first one in the leave window), with room for the stays still to come
+  const winOf=(p,i)=>{ const lo=i?plus(p.arr,p.stay.lo):outFrom, hi0=i?plus(p.arr,p.stay.hi):o.outTo, lim=plus(o.latest,-p.left.reduce((a,x)=>a+x.lo,0)), hi=hi0<lim?hi0:lim; return lo>hi?null:[lo,hi]; };
   const cheapest=(prices,w)=>{ let best=null; for(let d=w[0];d<=w[1];d=plus(d,1)){ const p=prices[d]; if(p&&p.price!=null&&(!best||p.price<best.price)) best={...p,day:d}; } return best; };
 
   // o.anyOrder: each step may take any stop still left, so the cheapest order wins
-  const without=(l,s)=>{ const k=l.indexOf(s); return [...l.slice(0,k),...l.slice(k+1)]; };
-  const cands=p=>o.anyOrder?[...new Set(p.left)]:[p.left[0]];
-  const nextOf=(p,s)=>{ const r=without(p.left,s); return !r.length?end:(o.anyOrder&&r.length>1)?null:r[0]; };   // the stop after s, when known
-  const step=(p,l,s,at,arr,price)=>({legs:[...p.legs,l],at,arr,cost:p.cost+price,seen:[...p.seen,at],cur:p.cur,left:without(p.left,s)});
-  let parts=[{legs:[],at:o.from,arr:null,cost:0,seen:[o.from],cur:o.currency,left:specs}];
+  const without=(l,it)=>{ const k=l.indexOf(it); return [...l.slice(0,k),...l.slice(k+1)]; };
+  const cands=p=>o.anyOrder?p.left.filter((x,k)=>p.left.findIndex(y=>y.key===x.key)===k):[p.left[0]];
+  const nextOf=(p,it)=>{ const r=without(p.left,it); return !r.length?end:(o.anyOrder&&r.length>1)?null:r[0].s; };   // the stop after this one, when known
+  const step=(p,l,it,at,arr,price)=>({legs:[...p.legs,l],at,arr,cost:p.cost+price,seen:[...p.seen,at],cur:p.cur,left:without(p.left,it),stay:it});
+  let parts=[{legs:[],at:o.from,arr:null,cost:0,seen:[o.from],cur:o.currency,left:items,stay:null}];
   for(let i=0;i<n;i++){
-    const names=[...new Set(parts.flatMap(cands))], fx=[], open=[], out=[];
-    parts.forEach(p=>{ const w=winOf(p,i); if(w) cands(p).forEach(s=>(fixed(s)?fx:open).push([p,w,s])); });
+    const names=[...new Set(parts.flatMap(cands).map(x=>x.s))], fx=[], open=[], out=[];
+    parts.forEach(p=>{ const w=winOf(p,i); if(w) cands(p).forEach(it=>(fixed(it.s)?fx:open).push([p,w,it])); });
     progress(`Stop ${i+1} of ${n}: ${names.map(s=>fixed(s)?'flights to '+H.cityOf(s):'the cheapest '+(s==='ANY'?'cities':'cities in '+H.cityOf(s))).join(', ')}…`);
     // a stop typed as an airport: that pair's daily fares
-    const pd={}, pairs=[...new Set(fx.filter(([p,,s])=>p.at!==s).map(([p,,s])=>p.at+'>'+s))];
+    const pd={}, pairs=[...new Set(fx.filter(([p,,it])=>p.at!==it.s).map(([p,,it])=>p.at+'>'+it.s))];
     await pool(pairs,6,async k=>{ const [a,b]=k.split('>'); pd[k]=await MLEGS.perDay(a,b,months,o.currency,o.signal,o.noRy); },o.signal);
-    fx.forEach(([p,w,s])=>{ const x=p.at!==s&&cheapest(pd[p.at+'>'+s]||{},w); if(x) out.push(step(p,legP(p.at,s,x),s,s,x.day,x.price)); });
+    fx.forEach(([p,w,it])=>{ const s=it.s, x=p.at!==s&&cheapest(pd[p.at+'>'+s]||{},w); if(x) out.push(step(p,legP(p.at,s,x),it,s,x.day,x.price)); });
     // a country or Anywhere: every flight out of the city before, only to cities that fly on to the next fixed stop
     const netSet={}, byAt={}, opts={};
-    await Promise.all([...new Set(open.map(([p,,s])=>nextOf(p,s)).filter(fixed))].map(async c=>{ netSet[c]=await netOf(c); }));
+    await Promise.all([...new Set(open.map(([p,,it])=>nextOf(p,it)).filter(fixed))].map(async c=>{ netSet[c]=await netOf(c); }));
     open.forEach(x=>(byAt[x[0].at]=byAt[x[0].at]||[]).push(x));
     await pool(Object.keys(byAt),6,async a=>{ const ws=byAt[a].map(x=>x[1]);
       opts[a]=await MLEGS.oneWays({...q,from:a,outFrom:ws.map(w=>w[0]).sort()[0],outTo:ws.map(w=>w[1]).sort().pop()},i>0); },o.signal);
-    open.forEach(([p,w,s])=>{ const nx=nextOf(p,s), net=fixed(nx)?netSet[nx]:null;
-      (opts[p.at]||[]).filter(d=>fits(s,d.dest)&&!p.seen.includes(d.dest)&&!p.left.includes(d.dest)&&d.dest!==end&&(!net||net.has(d.dest))&&day(d.outDep)>=w[0]&&day(d.outDep)<=w[1])
-        .sort((x,y)=>x.pp-y.pp).slice(0,8).forEach(d=>out.push(step(p,leg(d),s,d.dest,day(d.outDep),d.pp))); });
+    open.forEach(([p,w,it])=>{ const s=it.s, nx=nextOf(p,it), net=fixed(nx)?netSet[nx]:null;
+      (opts[p.at]||[]).filter(d=>fits(s,d.dest)&&!p.seen.includes(d.dest)&&!p.left.some(x=>x.s===d.dest)&&d.dest!==end&&(!net||net.has(d.dest))&&day(d.outDep)>=w[0]&&day(d.outDep)<=w[1])
+        .sort((x,y)=>x.pp-y.pp).slice(0,8).forEach(d=>out.push(step(p,leg(d),it,d.dest,day(d.outDep),d.pp))); });
     out.sort((x,y)=>x.cost-y.cost);
     const per=new Map(), cap=i===n-1?30:15; parts=[];
-    for(const p of out){ const k=p.at+'|'+p.left.join(), c=per.get(k)||0; if(c>=4||(!c&&per.size>=cap)) continue; per.set(k,c+1); parts.push(p); }
-    if(!parts.length) return {itineraries:[],checked:{},note:`No direct flight to ${names.map(label).join(' or ')} fits stop ${i+1} in these dates.`};
+    for(const p of out){ const k=p.at+'|'+p.left.map(x=>x.key).join(), c=per.get(k)||0; if(c>=4||(!c&&per.size>=cap)) continue; per.set(k,c+1); parts.push(p); }
+    if(!parts.length) return {itineraries:[],checked:{},note:`No direct flight to ${names.map(label).join(' or ')} fits stop ${i+1} in these dates${o.nights&&o.nights.some(Boolean)?'. Try other nights for a city, or leave them empty':''}.`};
   }
 
   progress(`Checking the last flight ${anyEnd?'on to anywhere':'to '+H.cityOf(end)}…`);
   const ats=[...new Set(parts.map(p=>p.at))].filter(a=>a!==end), last={};
   await pool(ats,6,async a=>{
     if(!anyEnd){ last[a]=await MLEGS.perDay(a,end,months,o.currency,o.signal,o.noRy); return; }
-    const lo=parts.filter(p=>p.at===a).map(p=>plus(p.arr,minN)).sort()[0], days={};
+    const lo=parts.filter(p=>p.at===a).map(p=>plus(p.arr,p.stay.lo)).sort()[0], days={};
     (await MLEGS.oneWays({...q,from:a,outFrom:lo,outTo:o.latest},true)).filter(x=>x.dest!==a).forEach(x=>{ const d=day(x.outDep), c=days[d]; if(c&&c.price<=x.pp) return;
       days[d]={price:x.pp,dep:x.outDep,arr:x.outArr,flight:x.outFlight,airline:H.alOf(x),src:x.src||'ryanair',link:x.link||null,to:x.dest}; });
     last[a]=days; },o.signal);
   const res=[];
-  parts.forEach(p=>{ if(p.at===end) return; const h=H.homeFare(last[p.at]||{},H.parse(p.arr),minN,maxN,o.latest); if(!h) return;
+  parts.forEach(p=>{ if(p.at===end) return; const h=H.homeFare(last[p.at]||{},H.parse(p.arr),p.stay.lo,p.stay.hi,o.latest); if(!h) return;
     const legs=[...p.legs,legP(p.at,end,h)];
     res.push({legs,stops:legs.slice(0,-1).map(l=>l.city||H.cityOf(l.to)),nights:legs.slice(0,-1).map((l,i)=>H.diff(H.parse(day(l.dep)),H.parse(day(legs[i+1].dep)))),
       total:p.cost+h.price,cur:p.cur,start:day(legs[0].dep),end:h.day}); });
   res.sort((x,y)=>x.total-y.total);
-  if(!res.length) return {itineraries:[],checked:{},note:`No direct flight from the last stop ${anyEnd?'on to another city':'to '+H.cityOf(end)} fits these dates.`};
+  if(!res.length) return {itineraries:[],checked:{},note:`No direct flight from the last stop ${anyEnd?'on to another city':'to '+H.cityOf(end)} fits these dates${o.nights&&o.nights.some(Boolean)?'. Try other nights for a city, or leave them empty':''}.`};
   return {itineraries:res,checked:{routes:parts.length}};
 };
 
@@ -894,13 +897,13 @@ const FARES = {
 /* ---------- flights page: each tab (trip type) keeps its own search; people, cabin, currency and filters stay shared ---------- */
 const TABS = {
   KEYS:['from','to','city','start','end','flex','nearby','minNights','budget','direct','viaMid','viaLast','viaEnd',
-    'mcStops','mcCities','mcMin','mcMax','mcMust','meetFrom','legs','legGap','routeStops','routeEnd','routeAnyOrder'],
+    'mcStops','mcCities','mcMin','mcMax','mcMust','meetFrom','legs','legGap','routeStops','routeEnd','routeAnyOrder','routeNights'],
   save(tab,t){ const all=H.load('tabs',{}); all[tab]=Object.fromEntries(TABS.KEYS.filter(k=>k in t).map(k=>[k,t[k]])); H.save('tabs',all); },
   /* the saved search of a tab, or the defaults for a tab never used. Dates that have passed move to a week from today. */
   patch(tab){
     const today=new Date(); today.setHours(0,0,0,0);
     const p={from:'NUE',to:'ANY',city:'',start:H.fmt(H.add(today,30)),end:H.fmt(H.add(today,37)),flex:2,nearby:true,minNights:0,budget:0,direct:false,
-      viaMid:null,viaLast:null,viaEnd:null,mcMust:null,meetFrom:null,legs:[],legGap:1,routeStops:['ANY','ANY'],routeEnd:null,routeAnyOrder:false,...(H.load('tabs',{})[tab]||{})};
+      viaMid:null,viaLast:null,viaEnd:null,mcMust:null,meetFrom:null,legs:[],legGap:1,routeStops:['ANY','ANY'],routeEnd:null,routeAnyOrder:false,routeNights:[],...(H.load('tabs',{})[tab]||{})};
     if(H.parse(p.start)<today){ const len=Math.max(1,H.diff(H.parse(p.start),H.parse(p.end)||H.parse(p.start)));
       p.start=H.fmt(H.add(today,7)); p.end=H.fmt(H.add(today,7+len)); }
     return p;

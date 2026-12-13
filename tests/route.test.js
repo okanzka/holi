@@ -66,6 +66,19 @@ test('any order: Malta then Mallorca has no flight, so the cheapest order flies 
   assert.strictEqual(r.itineraries[0].total, 120);
 });
 
+test('nights per city: 5 in Mallorca, 2 in Malta, and they move with their city in any order', async () => {
+  const days = { 'NUE>PMI': { '02': 50 }, 'PMI>MLA': { '05': 9, '07': 30 }, 'MLA>NUE': { '09': 40, 10: 1 }, 'NUE>MLA': {} };
+  const { MULTI } = load('airports.js', 'common.js', { fetch: fakeFetch({}, days), URL });
+  const r = await MULTI.route({ ...opts, minN: 3, maxN: 3, stops: ['PMI', 'MLA'], nights: [5, 2] });
+  const it = r.itineraries[0];
+  assert.deepStrictEqual(Array.from(it.legs, l => l.dep.slice(8, 10)), ['02', '07', '09']);   // not the cheaper 05 and 10
+  assert.deepStrictEqual(Array.from(it.nights), [5, 2]);
+  const a = await MULTI.route({ ...opts, stops: ['MLA', 'PMI'], nights: [2, 5], anyOrder: true });
+  assert.deepStrictEqual(Array.from(a.itineraries[0].nights), [5, 2]);
+  const none = await MULTI.route({ ...opts, stops: ['PMI', 'MLA'], nights: [4, 2] });
+  assert.match(none.note, /other nights/);
+});
+
 test('the Build a route tab starts with two Anywhere stops and flies home', () => {
   const store = {};
   const { TABS } = load('airports.js', 'common.js', { localStorage: { getItem: k => store[k] || null, setItem: (k, v) => { store[k] = v; }, removeItem: k => { delete store[k]; } } });

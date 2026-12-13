@@ -452,7 +452,7 @@ function endCode(){ const el=$('#viaEnd'), c=el.value.trim()?H.codeOf(el):'';
 function mcParams(){
   const s=H.parse(T.start), e=H.parse(T.end);
   const via=isVia(T.tripType);
-  if(T.tripType==='route') return {mode:'route',from:T.from,stops:(T.routeStops&&T.routeStops.length?T.routeStops:['ANY']).slice(0,5),end:T.routeEnd||null,anyOrder:!!T.routeAnyOrder,
+  if(T.tripType==='route') return {mode:'route',from:T.from,stops:(T.routeStops&&T.routeStops.length?T.routeStops:['ANY']).slice(0,5),end:T.routeEnd||null,anyOrder:!!T.routeAnyOrder,nights:(T.routeNights||[]).slice(0,5),
     outFrom:H.fmt(H.add(s,-flex)),outTo:H.fmt(H.add(s,flex)),latest:H.fmt(H.add(e,flex)),minN:T.mcMin||3,maxN:Math.max(T.mcMin||3,T.mcMax||5),currency:T.currency,noRy:noRyanair};
   return {mode:via?'via':'mc',from:T.from,last:via?(T.viaLast||null):null,end:T.tripType==='open'?(T.viaEnd||null):null,stops:via?(T.mcStops||1):(T.mcCities||2),outFrom:H.fmt(H.add(s,-flex)),outTo:H.fmt(H.add(s,flex)),latest:H.fmt(H.add(e,flex)),
     minN:T.mcMin||3,maxN:Math.max(T.mcMin||3,T.mcMax||5),currency:T.currency,noRy:noRyanair,must:via?(T.viaMid||null):(T.mcMust&&T.mcMust!=='ANY'?T.mcMust:null)};
@@ -492,7 +492,7 @@ function renderMulti(){
   const p=mcParams();
   const via=p.mode==='via', route=p.mode==='route', nLegs=route?p.stops.length+1:via?p.stops+2:p.stops+1, lastName=via?H.cityOf(p.last):'', endName=H.cityOf(p.end||p.from);
   $('#mcIco').textContent=route?'🗺️':p.end?'🛬':via?'🧭':'🔀';
-  if(route){ const nm=c=>c==='ANY'?'?':H.cityOf(c), open=p.stops.filter(c=>!fixedStop(c)).length, home=!p.end||p.end===p.from;
+  if(route){ const nm=(c,i)=>(c==='ANY'?'?':H.cityOf(c))+(p.nights[i]?` ${p.nights[i]}n`:''), open=p.stops.filter(c=>!fixedStop(c)).length, home=!p.end||p.end===p.from;
     $('#mcTitle').textContent=p.anyOrder?`${H.cityOf(p.from)} → ${p.stops.map(nm).join(' · ')} (any order) → ${p.end==='ANY'?'?':endName}`:[H.cityOf(p.from),...p.stops.map(nm),p.end==='ANY'?'?':endName].join(' → ');
     $('#mcSub').innerHTML=`Start in <b>${H.esc(H.cityOf(p.from))}</b>, visit your ${p.stops.length} stop${p.stops.length>1?'s':''} ${p.anyOrder?'in the cheapest order':'in this order'}${open?` (the cheapest fares pick ${open===1?'the open one':'the '+open+' open ones'})`:''}, then fly ${p.end==='ANY'?'on to the cheapest place':home?`home to <b>${H.esc(endName)}</b>`:`to <b>${H.esc(endName)}</b>`}. Every leg is a direct flight.`;
   }
@@ -574,23 +574,27 @@ function readLegs(){
 /* =====================================================================
    BUILD A ROUTE — the stops after From, in order (a city, a country or 🌍 Anywhere), then where the last flight lands
    ===================================================================== */
-function renderRouteRows(list){
+function renderRouteRows(list,nights=[]){
   const box=$('#routeRows'); box.innerHTML='';
   list.forEach((c,i)=>{ const r=document.createElement('div'); r.className='route-row';
     r.innerHTML=`<span class="n">${i+1}</span><input data-ac data-anywhere placeholder="🌍 Anywhere, a city or a country" aria-label="Stop ${i+1}">
+      <input type="number" class="nights" min="1" max="30" inputmode="numeric" placeholder="nights" title="Nights in this city (empty: the Nights per city range)" aria-label="Nights in stop ${i+1}">
       <button type="button" class="btn ghost sm x" title="Remove this stop" aria-label="Remove stop ${i+1}">✕</button>`;
-    const inp=r.querySelector('input'); attachAutocomplete(inp); if(c) setAirport(inp,c);
-    r.querySelector('.x').onclick=()=>{ const cur=routeCodes(); cur.splice(i,1); renderRouteRows(cur.length?cur:['ANY']); };
+    const inp=r.querySelector('input'); attachAutocomplete(inp); if(c) setAirport(inp,c); r.querySelector('.nights').value=nights[i]||'';
+    r.querySelector('.x').onclick=()=>{ const cur=routeCodes(), nn=routeNightsNow(); cur.splice(i,1); nn.splice(i,1); renderRouteRows(cur.length?cur:['ANY'],nn); };
     box.appendChild(r); });
 }
 /* an empty stop means Anywhere; typed text that matches nothing gives '' */
-const readRouteRows=()=>[...document.querySelectorAll('#routeRows .route-row input')].map(el=>({code:el.value.trim()?H.codeOf(el):'ANY',el}));
+const readRouteRows=()=>[...document.querySelectorAll('#routeRows .route-row')].map(row=>{ const el=row.querySelector('input[data-ac]'), ni=row.querySelector('.nights');
+  return {code:el.value.trim()?H.codeOf(el):'ANY',el,ni,nights:parseInt(ni.value,10)||null}; });
 const routeCodes=()=>readRouteRows().map(r=>r.code);
+const routeNightsNow=()=>readRouteRows().map(r=>r.nights&&r.nights>=1&&r.nights<=30?r.nights:null);
 /* the stops and the last flight's airport, or null after telling the user what to fix */
 function readRoute(from){
   const rows=readRouteRows(), ee=$('#routeEnd'), end=ee.value.trim()?H.codeOf(ee):null, back=end||from;
   for(const [i,r] of rows.entries()){
     if(!r.code){ H.toast(`Stop ${i+1}: pick a city, a country or 🌍 Anywhere`); r.el.focus(); return null; }
+    if(r.ni.value.trim()&&!(r.nights>=1&&r.nights<=30)){ H.toast(`Stop ${i+1}: nights from 1 to 30, or leave it empty`); r.ni.focus(); return null; }
     const prev=i?rows[i-1].code:from;
     if(fixedStop(r.code)&&r.code===prev){ H.toast(i?`Stop ${i+1} is the same as stop ${i}`:'Stop 1 is the same as From'); r.el.focus(); return null; }
   }
@@ -598,10 +602,10 @@ function readRoute(from){
   const anyOrder=$('#routeAnyOrder').checked, codes=rows.map(r=>r.code);
   if(anyOrder){ const bad=rows.find((r,i)=>fixedStop(r.code)&&(r.code===from||r.code===back||codes.indexOf(r.code)!==i));
     if(bad){ H.toast(`${H.cityOf(bad.code)} is listed twice, or is where you start or end: remove it`); bad.el.focus(); return null; }
-    return {routeStops:codes,routeEnd:end,routeAnyOrder:true}; }
+    return {routeStops:codes,routeEnd:end,routeAnyOrder:true,routeNights:routeNightsNow()}; }
   const last=rows[rows.length-1].code;
   if(fixedStop(last)&&last===back){ H.toast(`The last stop is already ${H.cityOf(back)}: remove it, or fly back somewhere else`); rows[rows.length-1].el.focus(); return null; }
-  return {routeStops:codes,routeEnd:end,routeAnyOrder:false};
+  return {routeStops:codes,routeEnd:end,routeAnyOrder:false,routeNights:routeNightsNow()};
 }
 
 async function loadLegs(){
@@ -911,7 +915,8 @@ document.addEventListener('DOMContentLoaded',()=>{
   if(/^(rt|ow|mc|via|open|meet|legs|route)$/.test(qp.get('trip')||'')) patch.tripType=qp.get('trip');
   { const st=String(qp.get('stops')||'').toUpperCase().split(',').filter(c=>c==='ANY'||AP.byCode(c)).slice(0,5); if(st.length) patch.routeStops=st; }   // ?trip=route&stops=PMI,MLA,ANY
   { const bk=String(qp.get('back')||'').toUpperCase(); if(bk==='ANY'||AP.byCode(bk)) patch.routeEnd=bk; }
-  if(qp.get('order')==='any') patch.routeAnyOrder=true;   // ?trip=route&order=any
+  if(qp.get('order')==='any') patch.routeAnyOrder=true;
+  if(qp.has('nights')) patch.routeNights=qp.get('nights').split(',').slice(0,5).map(v=>{ const k=parseInt(v,10); return k>=1&&k<=30?k:null; });   // &nights=5,2,   // ?trip=route&order=any
   { const fin=String(qp.get('finish')||'').toUpperCase(); if(AP.byCode(fin)) patch.viaEnd=fin; }   // ?trip=open&finish=IST
   { const fr=String(qp.get('friend')||'').toUpperCase(); if(AP.byCode(fr)) patch.meetFrom=fr; }   // ?trip=meet&friend=BER
   if(qp.get('visa')) patch.visaSel=qp.get('visa').split(',').filter(k=>VISA.ALL.includes(k));
@@ -927,7 +932,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     put($('#viaMid'),T.viaMid||'ANY'); put($('#viaLast'),T.viaLast); put($('#viaEnd'),T.viaEnd); put($('#meetFrom'),T.meetFrom);
     $('#mcStops').value=T.mcStops||1; $('#mcCities').value=T.mcCities||2; $('#mcMin').value=T.mcMin||3; $('#mcMax').value=T.mcMax||5; put($('#mcMust'),T.mcMust);
     renderLegRows(T.legs&&T.legs.length?T.legs:[{from:T.from!=='ANY'?T.from:''},{}]); $('#legGap').value=T.legGap==null?1:T.legGap;
-    renderRouteRows(T.routeStops&&T.routeStops.length?T.routeStops:['ANY','ANY']); put($('#routeEnd'),T.routeEnd); $('#routeAnyOrder').checked=!!T.routeAnyOrder;
+    renderRouteRows(T.routeStops&&T.routeStops.length?T.routeStops:['ANY','ANY'],T.routeNights||[]); put($('#routeEnd'),T.routeEnd); $('#routeAnyOrder').checked=!!T.routeAnyOrder;
   }
   fillForm();
   /* what the form holds now, searched or not, so a tab switch keeps unsent edits too */
@@ -936,7 +941,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     nearby:f.nearby.checked,direct:f.direct.checked,minNights:+f.minNights.value||0,budget:Math.max(0,+f.budget.value||0),
     viaMid:noAny(codeIf($('#viaMid'))),viaLast:noAny(codeIf($('#viaLast'))),viaEnd:noAny(codeIf($('#viaEnd'))),meetFrom:noAny(codeIf($('#meetFrom'))),
     legs:readLegRows().filter(l=>l.from&&l.to).map(({from,to,day})=>({from,to,day})),legGap:(g=>Number.isFinite(g)?g:1)(parseInt($('#legGap').value,10)),
-    routeStops:routeCodes().map(c=>c||'ANY'),routeEnd:codeIf($('#routeEnd')),routeAnyOrder:$('#routeAnyOrder').checked});
+    routeStops:routeCodes().map(c=>c||'ANY'),routeEnd:codeIf($('#routeEnd')),routeNights:routeNightsNow(),routeAnyOrder:$('#routeAnyOrder').checked});
   const pills=[...document.querySelectorAll('#flexPills button')], segs=[...document.querySelectorAll('#tripType button')];
   const paint=()=>{ pills.forEach(b=>b.classList.toggle('on',+b.dataset.v===flex)); segs.forEach(b=>b.classList.toggle('on',b.dataset.v===tripType));
     $('#endWrap').style.display=tripType==='ow'?'none':'';
@@ -1050,7 +1055,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     mc.key='';   // Find routes always searches again
     H.setTrip({viaMid:vm&&vm!=='ANY'?vm:null,viaLast:vl||null,viaEnd:ve,mcStops:+$('#mcStops').value||1,mcCities:+$('#mcCities').value||2,mcMin:mn,mcMax:mx,mcMust:$('#mcMust').value.trim()?H.codeOf($('#mcMust'))||null:null}); render(); };
   $('#routeAdd').onclick=()=>{ const cur=routeCodes(); if(cur.length>=5){ H.toast('Up to 5 stops'); return; }
-    renderRouteRows([...cur,'ANY']); };   // the new stop is Anywhere; no focus, so its suggestions don't cover the button
+    renderRouteRows([...cur,'ANY'],routeNightsNow()); };   // the new stop is Anywhere; no focus, so its suggestions don't cover the button
   $('#routeAnyOrder').addEventListener('change',()=>{ if(tripType==='route') submit(); });   // ticking Any order searches again
   $('#mcStops').addEventListener('change',()=>$('#mcGo').click());
   $('#mcCities').addEventListener('change',()=>$('#mcGo').click());

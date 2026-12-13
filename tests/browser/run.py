@@ -355,11 +355,13 @@ def anywhere_choices(browser, base):
 def route_tab(browser, base):
     for wn in ('desktop', 'phone'):
         ctx, page = new_page(browser, base, WIDTHS[wn])
-        page.goto(f'{base}/index.html?trip=route&stops=PMI,MLA,ANY&back=NUE')
+        page.goto(f'{base}/index.html?trip=route&stops=PMI,MLA,ANY&back=NUE&nights=5,2,')
         page.wait_for_selector('#routeRows .route-row')
-        rows = lambda: page.locator('#routeRows .route-row input').evaluate_all('a => a.map(i => i.value)')
+        rows = lambda: page.locator('#routeRows .route-row input[data-ac]').evaluate_all('a => a.map(i => i.value)')
+        nights = lambda: page.locator('#routeRows .route-row .nights').evaluate_all('a => a.map(i => i.value)')
         v = rows()
         check(f'route @ {wn}: stops come from the link in order', len(v) == 3 and 'Palma' in v[0] and 'Malta' in v[1] and 'Anywhere' in v[2], v)
+        check(f'route @ {wn}: nights per city come from the link', nights() == ['5', '2', ''], nights())
         check(f'route @ {wn}: the result title names every stop', page.locator('#mcTitle').inner_text().count('→') == 4, page.locator('#mcTitle').inner_text())
         for _ in range(4):
             page.click('#routeAdd')
@@ -369,6 +371,7 @@ def route_tab(browser, base):
         page.click('#tripType button[data-v=rt]')
         page.click('#tripType button[data-v=route]')
         check(f'route @ {wn}: a tab switch keeps the stops', len(rows()) == 4 and 'Malta' in rows()[1], rows())
+        check(f'route @ {wn}: a tab switch keeps the nights', nights()[:2] == ['5', '2'], nights())
         page.check('#routeAnyOrder')
         page.wait_for_timeout(200)
         check(f'route @ {wn}: Any order searches again and says so', 'any order' in page.locator('#mcTitle').inner_text(), page.locator('#mcTitle').inner_text())
