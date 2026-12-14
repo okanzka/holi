@@ -70,7 +70,7 @@ __go('index.html');
 </script></body></html>"""
 
 
-st.set_page_config(page_title="Heybe", page_icon="🌴", layout="wide")
+st.set_page_config(page_title="Heybe", page_icon=str(ROOT / "icons" / "icon-192.png"), layout="wide")
 st.markdown(
     "<style>.block-container{padding:0.25rem 0.25rem 0;max-width:100%}"
     "header[data-testid='stHeader'],footer{display:none}"

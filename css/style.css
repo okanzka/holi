@@ -88,7 +88,7 @@ button{-webkit-user-select:none;user-select:none;touch-action:manipulation}
 .nav .wrap{display:flex;align-items:center;gap:18px;height:56px}
 .logo{font:700 1.3rem/1 var(--font-d);letter-spacing:-.03em;color:var(--ink);text-decoration:none;display:flex;align-items:center;gap:7px}
 .logo:hover{text-decoration:none}
-.logo span{font-size:1.15rem}
+.logo-mark{width:28px;height:28px;flex:none}
 .nav ul{display:flex;gap:2px;list-style:none;margin:0 0 0 auto;padding:0}
 .nav a.link{display:block;text-decoration:none;color:var(--ink-soft);font-weight:500;font-size:.9rem;padding:7px 14px;border-radius:999px;
   transition:background-color .2s,color .2s,transform var(--t-fast) ease-out}
@@ -314,7 +314,7 @@ footer .s{font:700 1.3rem/1.4 var(--font-d);letter-spacing:-.03em;color:#fff}
   /* phone: compact one-line nav (scrolls sideways on very narrow screens instead of wrapping) */
   .nav .wrap{gap:10px;height:52px}
   .logo{font-size:1.15rem;gap:4px}
-  .logo span{display:none}
+  .logo-mark{display:none}
   .nav ul{gap:0;overflow-x:auto;scrollbar-width:none}
   .nav ul::-webkit-scrollbar{display:none}
   .nav ul a.link{padding:6px 10px;font-size:.82rem;white-space:nowrap}
