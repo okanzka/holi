@@ -313,10 +313,9 @@ function serveFile(req, res, url){
   if (!file) return send(res, 404, 'Not found', 'text/plain');
   fs.readFile(file, (err, data) => {
     if (err) return send(res, 404, 'Not found', 'text/plain');
-    if (/\.html$/i.test(file)) {                                            // a page view: count it
-      const cookie = stats.record(req.headers, path.basename(file), process.env.VISITS_DIR);
-      if (cookie) res.setHeader('Set-Cookie', cookie);
-    }
+    const cookie = /\.html$/i.test(file) && stats.cookieFor(req.headers);
+    if (cookie) res.setHeader('Set-Cookie', cookie);
+    if (url.pathname === '/js/common.js') stats.record(req.headers, process.env.VISITS_DIR);      // an opened page: count it
     send(res, 200, data, TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream');
   });
 }

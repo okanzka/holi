@@ -1,7 +1,8 @@
 /* ============ Heybe — visit counter ============
-   server.js calls record() for every page it serves; one line per page view goes to
-   visits/YYYY-MM-DD.jsonl (never served, never committed). No IP address and no name is
-   stored: a visitor is a random code kept in a cookie. Days older than KEEP_DAYS are deleted.
+   A page gives the browser a cookie with a random code; when the opened page then loads
+   js/common.js, record() writes one line to visits/YYYY-MM-DD.jsonl (never served, never
+   committed). So scanners that only download the HTML are not counted. No IP address and no
+   name is stored. Days older than KEEP_DAYS are deleted.
 
    Read it:  node stats.js        (last 7 days)
              node stats.js 30     (last 30 days)                                   */
@@ -20,15 +21,26 @@ const daysBefore = (now, n) => dayOf(new Date(now.getFullYear(), now.getMonth(),
 const isBot = ua => !ua || BOT.test(ua);
 const deviceOf = ua => /ipad|tablet|android(?!.*mobile)/i.test(ua) ? 'tablet' : /mobi|iphone|android/i.test(ua) ? 'phone' : 'computer';
 
-/* one page view -> the line to store and the cookie to set, or null when it is not a person opening a page */
-function visit(headers, page, now){
-  const ua = headers['user-agent'];
-  if (isBot(ua) || /prefetch|prerender/i.test(headers['sec-purpose'] || headers.purpose || '')) return null;
-  const known = /(?:^|;\s*)hv=([a-f0-9]{16})(?:;|$)/.exec(headers.cookie || '');
-  const id = known ? known[1] : crypto.randomBytes(8).toString('hex');
-  const entry = { t: now.toISOString(), v: id, p: page, d: deviceOf(ua), via: headers['cf-connecting-ip'] ? 'link' : 'home' };
-  if (/^[A-Z]{2}$/.test(headers['cf-ipcountry'] || '')) entry.c = headers['cf-ipcountry'];   // added by the Cloudflare tunnel
-  return { entry, cookie: `hv=${id}; Max-Age=${KEEP_DAYS * 86400}; Path=/; HttpOnly; SameSite=Lax` };
+const codeOf = headers => (/(?:^|;\s*)hv=([a-f0-9]{16})(?:;|$)/.exec(headers.cookie || '') || [])[1];
+
+/* the cookie to send with a page: a known visitor keeps their code */
+const cookieFor = headers => isBot(headers['user-agent']) ? null
+  : `hv=${codeOf(headers) || crypto.randomBytes(8).toString('hex')}; Max-Age=${KEEP_DAYS * 86400}; Path=/; HttpOnly; SameSite=Lax`;
+
+/* the page that loaded the script, or null */
+function pageOf(referer){
+  let page;
+  try { page = new URL(referer).pathname.slice(1) || 'index.html'; } catch (e) { return null; }
+  return /^[\w-]+\.html$/.test(page) && fs.existsSync(path.join(__dirname, page)) ? page : null;
+}
+
+/* a js/common.js request -> the line to store, or null when it is not a person opening a page */
+function visit(headers, now){
+  const ua = headers['user-agent'], v = codeOf(headers), p = pageOf(headers.referer);
+  if (isBot(ua) || !v || !p || /prefetch|prerender/i.test(headers['sec-purpose'] || headers.purpose || '')) return null;
+  // the public link comes through a proxy (Tailscale Funnel); own Tailscale devices carry a login and count as home
+  const via = headers['x-forwarded-for'] && !headers['tailscale-user-login'] ? 'link' : 'home';
+  return { t: now.toISOString(), v, p, d: deviceOf(ua), via };
 }
 
 function prune(dir, now){
@@ -39,17 +51,16 @@ function prune(dir, now){
   }
 }
 
-/* counts the page view and returns the cookie to send (or null); a full disk or a missing folder never breaks the page */
-function record(headers, page, dir = DIR, now = new Date()){
+/* counts the page view; a full disk or a missing folder never breaks the page */
+function record(headers, dir = DIR, now = new Date()){
   try {
-    const v = visit(headers, page, now);
-    if (!v) return null;
+    const entry = visit(headers, now);
+    if (!entry) return;
     const file = path.join(dir, dayOf(now) + '.jsonl');
     fs.mkdirSync(dir, { recursive: true });
     if (!fs.existsSync(file)) prune(dir, now);                            // first visit of the day
-    fs.appendFileSync(file, JSON.stringify(v.entry) + '\n');
-    return v.cookie;
-  } catch (e) { console.error('Visit not counted: ' + e.message); return null; }
+    fs.appendFileSync(file, JSON.stringify(entry) + '\n');
+  } catch (e) { console.error('Visit not counted: ' + e.message); }
 }
 
 /* the last `days` calendar days, today included */
@@ -58,14 +69,13 @@ function summary(days, dir = DIR, now = new Date()){
   const from = daysBefore(now, days - 1);
   const group = () => new Map();                                          // name -> {people:Set, views}
   const add = (g, key, v) => { const x = g.get(key) || { people: new Set(), views: 0 }; x.people.add(v); x.views++; g.set(key, x); };
-  const all = group(), by = { day: group(), via: group(), device: group(), country: group(), page: group() };
+  const all = group(), by = { day: group(), via: group(), device: group(), page: group() };
   for (const f of files) {
     const day = f.slice(0, 10);
     if (day < from || day > dayOf(now)) continue;
     for (const line of fs.readFileSync(path.join(dir, f), 'utf8').split('\n')) {
       let e; try { e = JSON.parse(line); } catch (err) { continue; }       // blank or half-written line
       add(all, 'all', e.v); add(by.day, day, e.v); add(by.via, e.via, e.v); add(by.device, e.d, e.v); add(by.page, e.p, e.v);
-      if (e.c) add(by.country, e.c, e.v);
     }
   }
   const flat = g => [...g].map(([name, x]) => ({ name, people: x.people.size, views: x.views }));
@@ -79,7 +89,7 @@ function print(s){
   console.log(`\n  Heybe visits, ${s.from} to ${s.to}: ${s.people} people, ${s.views} page views`);
   if (!s.since) return console.log('  Nothing recorded yet.\n');
   if (s.since > s.from) console.log(`  (first recorded day: ${s.since})`);
-  const titles = { day: 'By day', via: 'From (link = public link, home = home network)', device: 'Device', country: 'Country', page: 'Page' };
+  const titles = { day: 'By day', via: 'From (link = public link, home = home network and own Tailscale devices)', device: 'Device', page: 'Page' };
   for (const k in titles) {
     if (!s[k].length) continue;
     console.log(`\n  ${titles[k]}`);
@@ -88,7 +98,7 @@ function print(s){
   console.log('');
 }
 
-module.exports = { visit, record, summary, deviceOf, isBot, KEEP_DAYS };
+module.exports = { cookieFor, visit, record, summary, deviceOf, isBot, KEEP_DAYS };
 if (require.main === module) {
   const days = process.argv[2] === undefined ? 7 : Number(process.argv[2]);
   if (!Number.isInteger(days) || days < 1 || days > KEEP_DAYS) { console.error(`Usage: node stats.js [days, 1-${KEEP_DAYS}]`); process.exit(1); }
