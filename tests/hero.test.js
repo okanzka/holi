@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const root = path.join(__dirname, '..');
+const ALL = fs.readdirSync(path.join(root, 'background-image')).filter(f => /^hero-\d+\.webp$/.test(f)).map(f => +f.match(/\d+/)[0]).sort((a, b) => a - b);
 const code = fs.readFileSync(path.join(root, 'js/hero.js'), 'utf8');
 
 const storage = () => { const m = {}; return { getItem: k => k in m ? m[k] : null, setItem: (k, v) => { m[k] = String(v); } }; };
@@ -18,10 +19,10 @@ function open({ local, session, type = 'navigate', parent } = {}){
   return w.document.documentElement.dataset.photo;
 }
 
-test('every opening shows another photo, and all four come up', () => {
+test('every opening shows another photo, and all of them come up', () => {
   const local = storage(), seen = new Set(); let last = 0;
-  for (let i = 0; i < 200; i++) { const n = open({ local, session: storage() }); assert.notStrictEqual(n, last); seen.add(last = n); }
-  assert.deepStrictEqual([...seen].sort(), [1, 2, 3, 4]);
+  for (let i = 0; i < 2000; i++) { const n = open({ local, session: storage() }); assert.notStrictEqual(n, last); seen.add(last = n); }
+  assert.deepStrictEqual([...seen].sort((a, b) => a - b), ALL);
 });
 test('moving between pages keeps the photo, a reload changes it', () => {
   const local = storage(), session = storage(), n = open({ local, session });
@@ -34,14 +35,14 @@ test('Streamlit: kept while its shell is open, new after that', () => {
   assert.notStrictEqual(open({ local, session, parent: { __go(){} } }), n);
 });
 test('blocked storage or a broken stored value still gives a photo', () => {
-  assert.ok([1, 2, 3, 4].includes(open()));
-  const session = storage(); session.setItem('heybe.photo', '9');
-  assert.ok([1, 2, 3, 4].includes(open({ local: storage(), session })));
+  assert.ok(ALL.includes(open()));
+  const session = storage(); session.setItem('heybe.photo', '99');
+  assert.ok(ALL.includes(open({ local: storage(), session })));
 });
-test('all four photos exist and are used, and every page picks one before its stylesheet', () => {
+test('every photo is used, and every page picks one before its stylesheet', () => {
   const css = fs.readFileSync(path.join(root, 'css/style.css'), 'utf8');
-  const used = [...css.matchAll(/url\("\.\.\/background-image\/([^"]+)"\)/g)].map(m => m[1]).sort();
-  assert.deepStrictEqual(used, [1, 2, 3, 4].map(n => `hero-${n}.webp`));
+  const used = [...css.matchAll(/url\("\.\.\/background-image\/([^"]+)"\)/g)].map(m => m[1]);
+  assert.deepStrictEqual([...used].sort(), ALL.map(n => `hero-${n}.webp`).sort());
   for (const f of used) assert.ok(fs.statSync(path.join(root, 'background-image', f)).size < 400 * 1024, f);
   for (const f of fs.readdirSync(root).filter(f => /^[a-z][\w-]*\.html$/.test(f))) {
     const html = fs.readFileSync(path.join(root, f), 'utf8');

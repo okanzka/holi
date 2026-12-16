@@ -38,4 +38,9 @@ You can also open `index.html` directly as a file. That works, but only with Rya
 
 ## Photos
 
-Each visit shows one of four header photos (`js/hero.js`), free to use under the Pexels and Unsplash licences: [snowy forest](https://www.pexels.com/photo/aerial-photography-of-snow-covered-trees-1438761/), [forest hut](https://unsplash.com/photos/M7OXn7bnY4s), [boat](https://unsplash.com/photos/5viXuBrCagg), [gondolas](https://unsplash.com/photos/wtBsFPbOmKk).
+Each visit shows one of twelve header photos (`js/hero.js`), free to use under the Pexels and Unsplash licences:
+
+- Winter: [snowy forest](https://www.pexels.com/photo/aerial-photography-of-snow-covered-trees-1438761/), [forest hut](https://unsplash.com/photos/M7OXn7bnY4s), [gondolas](https://unsplash.com/photos/wtBsFPbOmKk)
+- Spring: [tulip field](https://unsplash.com/photos/hPvjPxqjowo), [cherry tree](https://www.pexels.com/photo/pink-cherry-tree-blooming-on-the-edge-of-a-mountain-road-18189541/), [Cappadocia balloons](https://unsplash.com/photos/HqwxB80Mzjw)
+- Summer: [boat](https://unsplash.com/photos/5viXuBrCagg), [beach umbrellas](https://unsplash.com/photos/VKFHp6UQncE), [blue beach](https://unsplash.com/photos/oxle6lKEGhk)
+- Autumn: [lake](https://www.pexels.com/photo/bird-s-eye-view-of-lake-3225523/), [forest road](https://unsplash.com/photos/I1ASdgphUH4), [colourful forest](https://www.pexels.com/photo/aerial-view-of-vibrant-autumn-forest-colors-34198388/)

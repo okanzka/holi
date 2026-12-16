@@ -1,8 +1,8 @@
-/* Which of the header photos (background-image/hero-1…4.webp, see .hero.photo in style.css) this visit shows.
+/* Which of the header photos (background-image/hero-1…12.webp, see .hero.photo in style.css) this visit shows.
    Runs in the <head>, before the page is drawn, so only the chosen photo is downloaded.
    A new one on every opening or reload, never the same twice in a row; moving between pages keeps it. */
 (function(){
-  const COUNT = 4;
+  const COUNT = 12;
   const read = (s, k) => { try { return +window[s].getItem(k) || 0; } catch (e) { return 0; } };   // storage can be blocked
   const write = (s, k, v) => { try { window[s].setItem(k, v); } catch (e) {} };
   let shell = null;                                                        // Streamlit: the window around the pages lives as long as the visit

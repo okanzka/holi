@@ -6,6 +6,7 @@ srcdoc is swapped on navigation). There is no server.js here, so only Ryanair pr
 """
 import base64
 import json
+import random
 import re
 from pathlib import Path
 
@@ -29,8 +30,11 @@ def version() -> float:
     return max(p.stat().st_mtime for p in files if p.is_file())
 
 
-@st.cache_data(max_entries=2)
-def bundle(version: float) -> str:
+PHOTOS = sorted(int(p.stem.split("-")[1]) for p in (ROOT / "background-image").glob("hero-*.webp"))
+
+
+@st.cache_data(max_entries=len(PHOTOS))
+def bundle(version: float, photo: int) -> str:
     def esc(s: str) -> str:  # safe inside a <script> block as a JSON literal
         return s.replace("</", "<\\/")
 
@@ -41,9 +45,11 @@ def bundle(version: float) -> str:
         assets[f.name] = js.replace("location.search", "(window.__qs||location.search)")
     css = (ROOT / "css" / "style.css").read_text("utf-8")
     # the pages are served from srcdoc, so a relative image path in the CSS has nowhere to load from:
-    # inline every background image the stylesheet references as a data URI
+    # inline the header photo of this visit as a data URI and leave the others out (js/hero.js reads window.__photo)
     def inline_image(m: re.Match) -> str:
         path = ROOT / "background-image" / m.group(1)
+        if path.stem.startswith("hero-") and path.stem != f"hero-{photo}":
+            return "none"
         if not path.is_file():
             return m.group(0)
         mime = {".webp": "image/webp", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}.get(path.suffix.lower(), "application/octet-stream")
@@ -62,6 +68,7 @@ def bundle(version: float) -> str:
 <style>html,body{{margin:0;height:100%}}iframe{{border:0;width:100%;height:100%;display:block}}</style>
 </head><body><iframe id="f"></iframe><script>
 const P={esc(json.dumps(pages))}, A={esc(json.dumps(assets))}, CSS={esc(json.dumps(css))};
+window.__photo={photo};
 const S='<'+'/script>';
 function build(n){{return P[n].replace('<!--CSS-->','<style>'+CSS+'</'+'style>')
   .replace(/<!--JS:([\\w.]+)-->/g,(m,k)=>'<script>'+A[k]+S);}}
@@ -82,4 +89,5 @@ st.markdown(
     unsafe_allow_html=True,
 )
 st.caption("🧪 Online: uçuşlarda sadece Ryanair fiyatları")
-st.iframe(bundle(version()), height=1100)
+photo = st.session_state.setdefault("photo", random.choice(PHOTOS))  # one per visit
+st.iframe(bundle(version(), photo), height=1100)
