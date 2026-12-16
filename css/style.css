@@ -560,6 +560,8 @@ html[data-theme="dark"] .cal-sum{box-shadow:0 0 0 1px rgba(255,255,255,.08)}
 .cal-sum .al img{width:34px;height:34px;border-radius:9px}
 .fn{font-size:.72rem;font-weight:600;color:var(--muted);letter-spacing:.01em}
 .wx{display:inline-block;white-space:nowrap;font-weight:600;color:var(--ink)}
+.wx .sea{display:inline-block}
+@media (max-width:360px){.wx{white-space:normal}}   /* narrow phones: the sea drops to a new line instead of off the card */
 .wx:empty{display:none}
 .wx small{font-size:.7rem;font-weight:500;color:var(--muted)}
 .wx-it:has(.wx:empty),.wx-it:not(:has(.wx)){display:none}

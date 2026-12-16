@@ -138,3 +138,70 @@ test('weather is kept on this device: typical for 30 days, a forecast for 3 hour
   assert.equal(W3.summary('BCN', '2026-11-26', '2026-11-29', TODAY), null);
   assert.ok(W3.summary('BCN', '2027-08-01', '2027-08-03', TODAY));
 });
+
+/* ---------- sea temperature (Open-Meteo Marine), beach places only ---------- */
+const marine = (calls, temp) => async url => {
+  calls.push(url);
+  const u = new URL(url), n = u.searchParams.get('latitude').split(',').length;
+  const s = u.searchParams.get('start_date'), e = u.searchParams.get('end_date');
+  const time = []; for (let d = new Date(s); d <= new Date(e); d.setDate(d.getDate() + 1)) time.push(d.toISOString().slice(0, 10));
+  const one = { daily: { time, sea_surface_temperature_max: time.map((d, j) => temp(+s.slice(0, 4), j)) } };
+  return { ok: true, status: 200, json: async () => n > 1 ? Array(n).fill(one) : one };
+};
+
+test('sea: every beach place is a known airport with coordinates; cities only near the sea are left out', () => {
+  const { WX, AP } = load('airports.js', 'common.js', 'weather.js');
+  const bad = [...WX.SEA].filter(c => !AP.byCode(c) || AP.byCode(c).lat == null);
+  assert.deepStrictEqual(js(bad), []);
+  for (const c of ['AYT', 'BJV', 'PMI', 'MLA', 'HRG']) assert.ok(WX.SEA.has(c), c);
+  for (const c of ['FCO', 'CIA', 'HAM', 'NUE', 'BER', 'IST', 'DUB']) assert.ok(!WX.SEA.has(c), c);
+});
+
+test('sea: forecast for the next 7 days, typical later, nothing inland or in the past', () => {
+  const { WX } = load('airports.js', 'common.js', 'weather.js');
+  assert.deepStrictEqual(js(WX.seaPlan('AYT', '2026-11-26', '2026-11-30', TODAY)), { mode: 'm', days: ['2026-11-26', '2026-11-27'] });
+  assert.equal(WX.seaPlan('AYT', '2026-11-28', '2026-12-01', TODAY).mode, 'y');
+  assert.equal(WX.seaPlan('NUE', '2027-07-01', '2027-07-04', TODAY), null);
+  assert.equal(WX.seaPlan('AYT', '2026-11-10', '2026-11-12', TODAY), null);
+});
+
+test('sea: one forecast call, 3 past years averaged, gaps skipped, nothing asked twice', async () => {
+  const calls = [];
+  const temp = (yr, j) => yr === 2026 ? (j ? null : 20) : { 2025: 27, 2024: 26, 2023: 25 }[yr];
+  const { WX } = load('airports.js', 'common.js', 'weather.js', { fetch: marine(calls, temp), URL });
+  const deals = [{ dest: 'AYT', dep: '2026-11-22', ret: '2026-11-25' }, { dest: 'PMI', dep: '2027-07-01', ret: '2027-07-04' }, { dest: 'NUE', dep: '2027-07-01', ret: '2027-07-04' }];
+  await WX.loadSea(deals, TODAY);
+  assert.equal(calls.length, 4);
+  assert.ok(calls.every(u => u.startsWith('https://marine-api.open-meteo.com/')));
+  assert.deepStrictEqual(js(WX.sea('AYT', '2026-11-22', '2026-11-25', TODAY)), { t: 20, typ: false });
+  assert.deepStrictEqual(js(WX.sea('PMI', '2027-07-01', '2027-07-04', TODAY)), { t: 26, typ: true });
+  await WX.loadSea(deals, TODAY);
+  assert.equal(calls.length, 4);
+});
+
+test('sea: shown next to the weather; a failed sea call leaves the weather badge as it was', async () => {
+  const { WX } = load('airports.js', 'common.js', 'weather.js', { fetch: async () => { throw new Error('offline'); }, URL });
+  const d = { dest: 'AYT', dep: '2027-07-01', ret: '2027-07-04' }, days = ['2027-07-01', '2027-07-02', '2027-07-03'];
+  days.forEach(x => WX.cache.set('c|AYT|' + x, { t: 33, p: 0, cl: 0 }));
+  await WX.loadSea([d], TODAY);
+  assert.match(WX.badge(d, TODAY), /☀️ ~33°C/);
+  assert.doesNotMatch(WX.badge(d, TODAY), /🌊/);
+  assert.equal(WX.pauseUntil, 0, 'the weather is not paused');
+  days.forEach(x => WX.cache.set('y|AYT|' + x, { t: 26.2 }));
+  assert.match(WX.badge(d, TODAY), /☀️ ~33°C <small>typical<\/small> <span class="sea">· 🌊 ~26°C/);
+  const only = WX.badge({ ...d, dest: 'PMI' }, TODAY);
+  assert.doesNotMatch(only, /🌊/);
+  days.forEach(x => WX.cache.set('y|PMI|' + x, { t: 25 }));
+  assert.match(WX.badge({ ...d, dest: 'PMI' }, TODAY), /><span class="sea">🌊 ~25°C<\/span><\/span>/);   // the weather did not answer
+});
+
+/* The top picks and the list below them show the same deals: the second fill() asks nothing new, but must still wait for the answer. */
+test('fill: cards whose weather is already being asked are filled too', async () => {
+  const slot = () => { const el = { dataset: { wx: 'AYT|2027-07-01|2027-07-04' }, innerHTML: '' }; return { el, querySelectorAll: () => [el] }; };
+  const calls = [], air = meteo(calls), sea = marine(calls, () => 26), later = f => async url => { await new Promise(r => setTimeout(r, 20)); return f(url); };
+  const { WX } = load('airports.js', 'common.js', 'weather.js', { fetch: url => later(url.includes('marine') ? sea : air)(url), URL });
+  const d = [{ dest: 'AYT', dep: '2027-07-01', ret: '2027-07-04' }], list = slot(), picks = slot();
+  await Promise.all([WX.fill(list, d), WX.fill(picks, d)]);
+  for (const x of [list, picks]) { assert.match(x.el.innerHTML, /☀️ ~30°C/); assert.match(x.el.innerHTML, /🌊 ~26°C/); }
+  assert.equal(calls.length, 6);                                      // 3 years of weather + 3 years of sea, asked once
+});
