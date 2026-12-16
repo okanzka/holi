@@ -728,11 +728,11 @@ html[data-theme="dark"] .theme-btn .moon{transform:none;opacity:1}
 }
 
 /* ---------- page heroes: a real photo under the type ----------
-   The scrim darkens the left (where the type sits) and the foot (where the card lands). */
+   The scrim darkens the left (where the type sits); the foot melts into the page (light: a mask, dark: the scrim). */
 .hero.photo{
   --photo:url("../background-image/hero-1.webp");--at:center 45%;--at-phone:88% 40%;--size-phone:cover;
   --scrim:linear-gradient(90deg,rgba(6,22,40,.72) 0%,rgba(6,22,40,.38) 45%,rgba(6,22,40,.08) 75%),
-          linear-gradient(180deg,rgba(6,22,40,.25) 0%,transparent 30%,transparent 65%,rgba(6,22,40,.45) 100%);
+          linear-gradient(180deg,rgba(6,22,40,.25) 0%,transparent 30%);
   background-color:#123d66;background-image:var(--scrim),var(--photo);
   background-size:cover;background-position:var(--at);background-repeat:no-repeat}
 /* js/hero.js picks one per visit (1 2 4 winter, 5-7 spring, 3 8 9 summer, 10-12 autumn); --at keeps its subject clear of the type */
@@ -756,6 +756,11 @@ html[data-theme="dark"] .hero.photo{background-color:#000;background-image:var(-
   .hero.photo{
     --scrim:linear-gradient(180deg,rgba(6,22,40,.62),rgba(6,22,40,.5) 60%,rgba(6,22,40,.7))}
 }
+/* light mode: the photo fades out below the type instead of ending in a hard edge (eased stops, so no visible band) */
+html:not([data-theme="dark"]) .hero.photo{--fade:150px;
+  --melt:linear-gradient(to top,transparent 0,rgba(0,0,0,.08) calc(var(--fade)*.16),rgba(0,0,0,.3) calc(var(--fade)*.36),rgba(0,0,0,.7) calc(var(--fade)*.64),rgba(0,0,0,.92) calc(var(--fade)*.84),#000 var(--fade));
+  -webkit-mask-image:var(--melt);mask-image:var(--melt)}
+@media (max-width:560px),(max-height:500px){html:not([data-theme="dark"]) .hero.photo{--fade:120px}}
 /* inner pages use the home hero exactly: same photo, same height, same type position */
 .hero.small.photo{min-height:480px;padding-top:144px;box-sizing:border-box}
 @media (max-width:560px){.hero.small.photo{min-height:440px;padding-top:104px}}   /* phone: the trip card shows on the first screen */
