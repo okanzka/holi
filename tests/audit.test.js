@@ -65,7 +65,7 @@ test('the local server serves only the site, not tests, tools or notes', () => {
   const { resolveFile } = require('../server.js');
   for (const p of ['/tests/load.js', '/mcp/holi-mcp.js', '/.claude/settings.json', '/PRODUCT.md', '/streamlit_app.py', '/package.json', '/README.md', '/start.bat'])
     assert.strictEqual(resolveFile(p), null, p + ' should not be served');
-  for (const p of ['/', '/index.html', '/hotels.html', '/things.html', '/help.html', '/flights.html', '/css/style.css', '/js/common.js', '/background-image/raw.webp'])
+  for (const p of ['/', '/index.html', '/hotels.html', '/things.html', '/help.html', '/flights.html', '/css/style.css', '/js/common.js', '/background-image/hero-1.webp'])
     assert.notStrictEqual(resolveFile(p), null, p + ' should be served');
 });
 

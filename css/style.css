@@ -730,17 +730,22 @@ html[data-theme="dark"] .theme-btn .moon{transform:none;opacity:1}
 /* ---------- page heroes: a real photo under the type ----------
    The scrim darkens the left (where the type sits) and the foot (where the card lands). */
 .hero.photo{
-  --photo:url("../background-image/raw.webp");
+  --photo:url("../background-image/hero-1.webp");--at:center 45%;--at-phone:88% 40%;--size-phone:cover;
   --scrim:linear-gradient(90deg,rgba(6,22,40,.72) 0%,rgba(6,22,40,.38) 45%,rgba(6,22,40,.08) 75%),
           linear-gradient(180deg,rgba(6,22,40,.25) 0%,transparent 30%,transparent 65%,rgba(6,22,40,.45) 100%);
   background-color:#123d66;background-image:var(--scrim),var(--photo);
-  background-size:cover;background-position:center 45%;background-repeat:no-repeat}
+  background-size:cover;background-position:var(--at);background-repeat:no-repeat}
+/* js/hero.js picks one of four per visit; --at keeps its subject clear of the type */
+html[data-photo="2"] .hero.photo{--photo:url("../background-image/hero-2.webp");--at:center 85%}
+html[data-photo="3"] .hero.photo{--photo:url("../background-image/hero-3.webp");--at-phone:91% 8%;--size-phone:auto 135%}
+html[data-photo="4"] .hero.photo{--photo:url("../background-image/hero-4.webp");--at:center 20%;--at-phone:55% 0}
 .hero.photo::before,.hero.photo::after{content:none}
 .hero.photo h1,.hero.photo p.lead{text-shadow:0 2px 24px rgba(0,0,0,.35)}
-html[data-theme="dark"] .hero.photo{background-color:#000;background-image:var(--scrim),var(--photo);background-size:cover;background-position:center 45%;background-repeat:no-repeat;
+html[data-theme="dark"] .hero.photo{background-color:#000;background-image:var(--scrim),var(--photo);background-size:cover;background-position:var(--at);background-repeat:no-repeat;
   --scrim:linear-gradient(90deg,rgba(0,0,0,.78) 0%,rgba(0,0,0,.45) 50%,rgba(0,0,0,.2) 80%),linear-gradient(180deg,transparent 60%,#000 100%)}
 @media (max-width:560px){
-  .hero.photo{background-position:88% 40%;
+  .hero.photo,html[data-theme="dark"] .hero.photo{background-position:var(--at-phone);background-size:var(--size-phone)}
+  .hero.photo{
     --scrim:linear-gradient(180deg,rgba(6,22,40,.62),rgba(6,22,40,.5) 60%,rgba(6,22,40,.7))}
 }
 /* inner pages use the home hero exactly: same photo, same height, same type position */

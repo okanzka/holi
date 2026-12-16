@@ -35,3 +35,7 @@ You need [Node.js](https://nodejs.org) 18 or newer. There are no packages to ins
 You can also open `index.html` directly as a file. That works, but only with Ryanair prices.
 
 **How many people visited?** Run `node stats.js` on the computer that serves the site (last 7 days; `node stats.js 30` for 30). It counts people, page views and devices with a random code in a cookie. No names or IP addresses are stored, and days older than 90 are deleted.
+
+## Photos
+
+Each visit shows one of four header photos (`js/hero.js`), free to use under the Pexels and Unsplash licences: [snowy forest](https://www.pexels.com/photo/aerial-photography-of-snow-covered-trees-1438761/), [forest hut](https://unsplash.com/photos/M7OXn7bnY4s), [boat](https://unsplash.com/photos/5viXuBrCagg), [gondolas](https://unsplash.com/photos/wtBsFPbOmKk).
