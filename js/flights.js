@@ -174,7 +174,7 @@ function renderAnywhere(){
       <div class="actions">
         <a class="btn primary sm" target="_blank" rel="noopener" href="${H.esc(dealBook(d))}">Book${d.src==='tp'?'':' on Ryanair'} ↗</a>
         <button class="btn ghost sm" data-route="${d.dest}" data-origin="${d.origin}">📅 All dates</button>
-        <button class="btn ghost sm" data-hotel="${d.key}">🏨 Stays</button></div></div>`).join('');
+        <button class="btn ghost sm" data-hotel="${d.key}">🏨 Stays</button>${dealShare(d)}</div></div>`).join('');
   renderDealList();
   bindDealButtons($('#anyPicks'));
   WX.fill($('#anyPicks'),picks);
@@ -228,6 +228,7 @@ function renderAlChips(list){
 }
 const dealBook=d=>d.src==='tp'?(d.link||FLIGHT_SITES[0].url({from:d.origin,to:d.dest,dep:d.dep,ret:d.ret,adults:T.adults,children:T.children,cabin:T.cabin}))
   :RYANAIR.bookUrl({from:d.origin,to:d.dest,dep:d.dep,ret:d.ret,adults:T.adults,children:T.children});
+const dealShare=d=>SHARE.btn(SHARE.flight({from:d.origin,to:d.dest,dep:d.dep,ret:d.ret,pp:d.pp,cur:d.cur,url:dealBook(d)}));
 const stopTag=d=>{ const n=Math.max(d.stops||0,d.rstops||0);
   return (n?`<span class="stop-tag">${n} stop${n>1?'s':''}</span>`:'<span class="stop-tag direct">direct</span>')+
     (d.src==='tp'?'<span class="fn" title="Recent price found on Aviasales; the final price may differ"> · recent price</span>':'<span class="fn"> · live</span>')+
@@ -253,7 +254,7 @@ function renderDealList(){
         <a class="btn primary sm" target="_blank" rel="noopener" href="${H.esc(dealBook(d))}">Book ↗</a>
         <a class="btn ghost sm" target="_blank" rel="noopener" title="Compare all airlines on Google Flights" href="${H.esc(FLIGHT_SITES[0].url({from:d.origin,to:d.dest,dep:d.dep,ret:d.ret,adults:T.adults,children:T.children,cabin:T.cabin}))}">Compare ↗</a>
         <button class="btn ghost sm" data-route="${d.dest}" data-origin="${d.origin}" title="See every date combination">📅</button>
-        <button class="btn ghost sm" data-hotel="${d.key}" title="Plan where to stay on these dates">🏨</button></div></div>`).join('');
+        <button class="btn ghost sm" data-hotel="${d.key}" title="Plan where to stay on these dates">🏨</button>${dealShare(d)}</div></div>`).join('');
   bindDealButtons($('#deals'));
   WX.fill($('#deals'),L);
 }
@@ -314,6 +315,9 @@ function combos(){
 }
 const shiftText=c=>{ const f=n=>n===0?'on plan':(n>0?'+':'')+n+'d'; return c.ret?`leave ${f(c.dOff)}, return ${f(c.rOff)}`:(c.dOff?`${f(c.dOff)} from plan`:'on plan'); };
 
+/* the share message for one date pair: Ryanair's page when it is a Ryanair fare, else Google Flights for the whole trip */
+const dateText=c=>{ const o=opts(c.ds,c.rs);
+  return SHARE.flight({from:T.from,to:T.to,dep:c.ds,ret:c.rs,pp:c.livePP,cur:c.liveCur,url:c.ryan?RYANAIR.bookUrl(o):FLIGHT_SITES[0].url(o)}); };
 function renderRoute(){
   renderAlMs([...Object.values(live.out),...Object.values(live.back)].flatMap(v=>[v,v.alt]).filter(Boolean));
   const C=combos(), hasLive=C.some(c=>c.liveTotal!=null);
@@ -336,7 +340,7 @@ function renderRoute(){
       <div class="actions">
         ${c.ryan?`<a class="btn primary sm" target="_blank" rel="noopener" href="${H.esc(RYANAIR.bookUrl(opts(c.ds,c.rs)))}">Ryanair ↗</a>`:(c.legs||[]).map((l,i)=>l.link?`<a class="btn primary sm" target="_blank" rel="noopener" href="${H.esc(l.link)}">${i?'Return':'Outbound'} ↗</a>`:'').join('')}
         <a class="btn ${c.liveTotal!=null&&(c.ryan||(c.legs||[]).some(l=>l.link))?'ghost':'primary'} sm" target="_blank" rel="noopener" href="${H.esc(FLIGHT_SITES[0].url(opts(c.ds,c.rs)))}">Google Flights ↗</a>
-        <button class="btn ghost sm" data-pick="${c.ds}|${c.rs||''}">All sites</button></div></div>`;
+        <button class="btn ghost sm" data-pick="${c.ds}|${c.rs||''}">All sites</button>${SHARE.btn(dateText(c))}</div></div>`;
   }).join('');
   $('#picks').querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>{ const [d,r]=b.dataset.pick.split('|'); select(C.find(c=>c.ds===d&&(c.rs||'')===r)); });
   renderMatrix(C); renderFares();
@@ -412,6 +416,7 @@ function showDetail(c,hasLive){
   $('#dSites').innerHTML=siteButtons(sites,o); liveSetup(c);
   $('#fSite').innerHTML=sites.map(s=>`<option>${s.name}</option>`).join('')+'<option>Airline website</option><option>Other</option>';
   $('#fPrice').value=c.fare?c.fare.price:''; $('#fNote').value=c.fare?c.fare.note||'':''; if(c.fare) $('#fSite').value=c.fare.site;
+  $('#dShare').dataset.share=dateText(c);
   $('#openAll').onclick=()=>openAll(sites,o);
   $('#useHotel').onclick=()=>{ H.setTrip({city:H.hotelCity(T.to),chosen:{ci:c.ds,co:c.rs||H.fmt(H.add(c.dep,Math.max(1,H.diff(H.parse(T.start),H.parse(T.end)))))}}); location.href='hotels.html'; };
   $('#fSave').onclick=()=>{
@@ -477,6 +482,7 @@ const mcTrips=()=>mc.res?mc.res.itineraries.map(it=>H.filterTrip(it,{noRyanair,s
 /* the stays of a multi-city trip as {dest, dep, ret} for the weather badges (arrival day -> next flight's day) */
 const mcStops=it=>it.legs.slice(0,-1).map((l,i)=>({dest:l.to,dep:String(l.arr||l.dep).slice(0,10),ret:String(it.legs[i+1].dep).slice(0,10)}));
 const chain=it=>`<div class="chain"><span>${it.legs[0].from}</span><i>✈</i>${it.stops.map((s,i)=>`<span>${H.flag((AP.byCode(it.legs[i].to)||{}).cc)} ${H.esc(s)} <small>${it.nights[i]}n</small> ${WX.badge(mcStops(it)[i]||{})} <span title="${H.esc(VISA.info(it.legs[i].to).label)}">${VISA.info(it.legs[i].to).icon}</span></span><i>✈</i>`).join('')}<span>${it.legs[it.legs.length-1].to}</span></div>`;
+const mcShare=it=>SHARE.trip({legs:it.legs.map(l=>({from:l.from,to:l.to,dep:l.dep,url:legBook(l)})),nights:nightsOf(it),pp:it.total,cur:it.cur});
 const nightsOf=it=>it.nights.reduce((a,b)=>a+b,0);
 const mcVisaOk=it=>it.legs.slice(0,-1).every(l=>VISA.pass(l.to));
 
@@ -521,7 +527,7 @@ function renderMulti(){
       <div class="price">${priceFmt(it.total,it.cur)}<span class="hint"> / person</span></div>
       <div class="meta">≈ ${priceFmt(it.total*pax(),it.cur)} for ${pax()} traveller${pax()>1?'s':''} · ${nightsOf(it)} nights · ${H.short(H.parse(it.start))} – ${H.short(H.parse(it.end))}</div>
       <div class="mc-legs">${it.legs.map(legLine).join('')}</div>
-      <div class="actions"><button class="btn primary sm" data-mcstay="p${i}">🏨 Plan stays</button></div></div>`).join('');
+      <div class="actions"><button class="btn primary sm" data-mcstay="p${i}">🏨 Plan stays</button>${SHARE.btn(mcShare(it),'Share')}</div></div>`).join('');
   mcShown.p=picks; bindMcStays($('#mcPicks')); WX.fill($('#mcPicks'),picks.flatMap(mcStops));
   renderMcList(L);
 }
@@ -531,7 +537,7 @@ function renderMcList(L){
   $('#mcList').innerHTML=`<p class="hint">${L.length} route${L.length>1?'s':''}</p>`+L.slice(0,60).map((it,i)=>`<div class="deal mc-row">
       <div style="grid-column:1/3">${chain(it)}<div class="mc-legs compact">${it.legs.map(legLine).join('')}</div></div>
       <div class="amt">${priceFmt(it.total,it.cur)}<small>per person · ${nightsOf(it)} nights<br>≈ ${priceFmt(it.total*pax(),it.cur)} total</small>
-        <button class="btn ghost sm" style="margin-top:6px" data-mcstay="l${i}">🏨 Stays</button></div></div>`).join('');
+        <button class="btn ghost sm" style="margin-top:6px" data-mcstay="l${i}">🏨 Stays</button> ${SHARE.btn(mcShare(it))}</div></div>`).join('');
   mcShown.l=L; bindMcStays($('#mcList')); WX.fill($('#mcList'),L.slice(0,60).flatMap(mcStops));
 }
 const mcShown={p:[],l:[]};

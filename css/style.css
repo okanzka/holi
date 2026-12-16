@@ -223,7 +223,17 @@ html[data-theme="dark"] .seg button.on,html[data-theme="dark"] .seg-thumb{backgr
 /* three buttons don't fit a card: Book gets its own row, the others share the next one evenly */
 .pick .actions > .btn{flex:1 1 0}
 .pick .actions > .btn.primary{flex-basis:100%}
+.pick .actions > .btn.share{flex:0 0 auto}
 .b-great{background:var(--great)}.b-good{background:var(--good)}.b-fair{background:var(--fair)}.b-pricey{background:var(--pricey)}
+
+/* 🔗 Share menu: on the body, above the cards, the menu bar and the toast */
+.share-pop{position:absolute;z-index:110;display:grid;min-width:170px;padding:6px;background:var(--paper);border-radius:var(--r-md);box-shadow:var(--shadow-lg),0 0 0 .5px var(--line);
+  animation:sharePop .18s ease-out}
+.share-pop > *{display:block;width:100%;border:0;border-radius:10px;padding:11px 12px;background:transparent;color:var(--ink);font:600 .95rem/1.2 var(--font-b);text-align:left;text-decoration:none;cursor:pointer}
+.share-pop > :focus-visible{background:var(--accent-tint)}
+@media (hover:hover){.share-pop > :hover{background:var(--accent-tint)}}
+@keyframes sharePop{from{opacity:0;transform:translateY(-4px)}}
+@media (prefers-reduced-motion:reduce){.share-pop{animation:none}}
 
 /* ---------- date matrix ---------- */
 .matrix-wrap{overflow-x:auto;border-radius:var(--r-md);background:var(--sand);-webkit-overflow-scrolling:touch}
@@ -513,8 +523,10 @@ html[data-theme="dark"] .cal-sum{box-shadow:0 0 0 1px rgba(255,255,255,.08)}
 
 /* ---------- multi-city ---------- */
 .chain{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:10px 0 4px;font-weight:600;font-size:.92rem}
-.chain span{background:var(--paper);border-radius:999px;padding:4px 10px;display:inline-flex;align-items:center;gap:5px;box-shadow:0 0 0 .5px var(--line)}
-.chain span small{color:var(--coral-d);font-weight:700}
+/* a stop is one pill: what is inside it (weather, visa) is plain text and wraps on a phone */
+.chain > span{background:var(--paper);border-radius:16px;padding:4px 10px;display:inline-flex;flex-wrap:wrap;align-items:center;gap:0 5px;max-width:100%;box-shadow:0 0 0 .5px var(--line)}
+.chain > span > small{color:var(--coral-d);font-weight:700}
+.chain .wx{white-space:normal}
 .chain i{font-style:normal;color:var(--muted);font-size:.85rem}
 .mc-legs{margin-top:12px;display:flex;flex-direction:column;gap:6px}
 .mc-leg{display:grid;grid-template-columns:22px 1fr auto auto auto;gap:8px;align-items:center;font-size:.84rem;color:var(--ink-soft)}

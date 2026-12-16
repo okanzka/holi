@@ -188,7 +188,7 @@ test('sea: shown next to the weather; a failed sea call leaves the weather badge
   assert.doesNotMatch(WX.badge(d, TODAY), /🌊/);
   assert.equal(WX.pauseUntil, 0, 'the weather is not paused');
   days.forEach(x => WX.cache.set('y|AYT|' + x, { t: 26.2 }));
-  assert.match(WX.badge(d, TODAY), /☀️ ~33°C <small>typical<\/small> <span class="sea">· 🌊 ~26°C/);
+  assert.match(WX.badge(d, TODAY), /☀️ ~33°C <small>typical<\/small> · <span class="sea">🌊 ~26°C/);
   const only = WX.badge({ ...d, dest: 'PMI' }, TODAY);
   assert.doesNotMatch(only, /🌊/);
   days.forEach(x => WX.cache.set('y|PMI|' + x, { t: 25 }));

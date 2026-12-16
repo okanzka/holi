@@ -81,7 +81,7 @@ const WX = {
   },
   /* s: the weather, sea: the sea temperature; either can be missing (inland, or that service did not answer) */
   inner(s,sea){ return [s&&`${s.i} ${s.typ?'~':''}${s.t}°C${s.typ?' <small>typical</small>':''}`,
-    sea&&`<span class="sea">${s?'· ':''}🌊 ${sea.typ?'~':''}${sea.t}°C</span>`].filter(Boolean).join(' '); },
+    sea&&`<span class="sea">🌊 ${sea.typ?'~':''}${sea.t}°C</span>`].filter(Boolean).join(' · '); },
   title(s,sea){ return [s&&(s.typ?'Typical weather: these dates in the last 3 years, averaged (not a forecast)':'Forecast: average high over your stay'),
     sea&&`🌊 Sea temperature${sea.typ?': typical for these dates':' forecast'}`,'Open-Meteo'].filter(Boolean).join(' · '); },
   /* the badge for a deal: filled when loaded, else an empty slot that fill() completes; nothing without coordinates */

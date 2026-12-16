@@ -396,6 +396,81 @@ function openAll(sites,o){
   if(H.openLinks(sites.map(s=>s.url(o)))) H.toast('Your browser blocked some tabs — allow pop-ups for this page');
 }
 
+/* ---------- 🔗 Share: a ready message (Turkish) for WhatsApp or the clipboard ----------
+   It carries the booking links, not a link to this site: on the home server that address opens only at home.
+   The phone's own share sheet needs https, so there is a small menu instead. */
+const SHARE={
+  CITY:{Nuremberg:'Nürnberg',Munich:'Münih',Cologne:'Köln',Vienna:'Viyana',Zurich:'Zürih',Geneva:'Cenevre',London:'Londra',Lisbon:'Lizbon',Copenhagen:'Kopenhag',
+    Brussels:'Brüksel',Rome:'Roma',Milan:'Milano',Venice:'Venedik',Florence:'Floransa',Naples:'Napoli',Turin:'Torino',Athens:'Atina',Thessaloniki:'Selanik',
+    Rhodes:'Rodos',Corfu:'Korfu',Warsaw:'Varşova',Prague:'Prag',Belgrade:'Belgrad',Bucharest:'Bükreş',Budapest:'Budapeşte',Sofia:'Sofya',Seville:'Sevilla',
+    Marseille:'Marsilya',Stockholm:'Stokholm',Cairo:'Kahire',Tirana:'Tiran',Sarajevo:'Saraybosna',Skopje:'Üsküp',Marrakesh:'Marakeş',Larnaca:'Larnaka'},
+  city(code){ const c=H.cityOf(code); return this.CITY[c]||c; },
+  flag(code){ const a=AP.byCode(code), cc=a&&a.cc; return /^[A-Z]{2}$/.test(cc||'')?' '+String.fromCodePoint(...[...cc].map(x=>127397+x.charCodeAt(0))):''; },
+  /* "12–19 Haziran", "28 Haziran – 3 Temmuz"; the year only when it is not this year */
+  dates(a,b,year=new Date().getFullYear()){
+    const A=H.parse(a), B=b&&b!==a?H.parse(b):null, ya=A.getFullYear(), yb=(B||A).getFullYear();
+    const f=(d,y)=>d.toLocaleDateString('tr-TR',{day:'numeric',month:'long'})+(y?' '+d.getFullYear():'');
+    if(!B) return f(A,ya!==year);
+    if(ya!==yb) return f(A,true)+' – '+f(B,true);
+    return (A.getMonth()===B.getMonth()?A.getDate()+'–':f(A)+' – ')+f(B,yb!==year);
+  },
+  money(n,cur){ return Math.round(n).toLocaleString('tr-TR')+' '+({EUR:'€',TRY:'₺',USD:'$',GBP:'£'}[cur]||cur||'€'); },
+  ok:u=>/^https?:\/\//i.test(u||''),
+  line(...parts){ return parts.filter(Boolean).join(' · '); },
+  flight(d,year){
+    return [`✈️ ${this.city(d.from)} → ${this.city(d.to)}${this.flag(d.to)}`,
+      this.line(this.dates(d.dep,d.ret,year),d.ret?H.diff(H.parse(d.dep),H.parse(d.ret))+' gece':'tek yön',d.pp>0&&'kişi başı '+this.money(d.pp,d.cur)),
+      this.ok(d.url)&&'Rezervasyon: '+d.url].filter(Boolean).join('\n');
+  },
+  /* a multi-city trip: legs = [{from,to,dep,url}] */
+  trip(t,year){
+    const L=t.legs, day=l=>String(l.dep).slice(0,10), end=L[L.length-1];
+    return [`✈️ ${[this.city(L[0].from),...L.map((l,i)=>this.city(l.to)+(i===L.length-1&&l.to===L[0].from?'':this.flag(l.to)))].join(' → ')}`,
+      this.line(this.dates(day(L[0]),day(end),year),t.nights>0&&t.nights+' gece',t.pp>0&&'kişi başı '+this.money(t.pp,t.cur)),
+      ...L.map(l=>`• ${this.dates(day(l),null,+day(l).slice(0,4))} · ${this.city(l.from)} → ${this.city(l.to)}${this.ok(l.url)?': '+l.url:''}`)].join('\n');
+  },
+  /* the stay planner's plan; total = everything for everyone, in P.cur */
+  plan(P,total,year){
+    const C=P.cities, pax=(P.adults||1)+(P.children||0), open=C.some((_,i)=>!P.picks[i]);
+    return [`🧳 ${C.map(c=>this.city(c.code)+this.flag(c.code)).join(' → ')}`,
+      this.line(this.dates(C[0].ci,C[C.length-1].co,year),C.reduce((s,c)=>s+c.nights,0)+' gece',pax+' kişi'),
+      ...(P.flights||[]).map(f=>`✈️ ${this.city(f.from)} → ${this.city(f.to)} · ${this.dates(f.dep,f.ret,year)}${this.ok(f.url)?': '+f.url:''}`),
+      ...C.map((c,i)=>{ const p=P.picks[i], at=`${this.city(c.code)}, ${c.nights} gece`;
+        return !p?`🏨 ${at}: henüz seçilmedi`:!p.total&&!p.link?`🏨 ${at}: rezervasyon gerekmiyor`:`🏨 ${p.name} (${at})${this.ok(p.link)?': '+p.link:''}`; }),
+      total>0&&`💶 ${open?'Şu ana kadar':'Toplam'}: ${this.money(total,P.cur)}${pax>1?` · kişi başı ${this.money(total/pax,P.cur)}`:''}`].filter(Boolean).join('\n');
+  },
+  /* not wa.me: its redirect turns every emoji into � */
+  wa(text){ return 'https://api.whatsapp.com/send?text='+encodeURIComponent(text); },
+  /* the button; a click anywhere on the page with data-share opens the menu, so redrawn cards need no wiring */
+  btn(text,label){ return `<button type="button" class="btn ghost sm${label?'':' share'}" data-share="${H.esc(text)}" title="Share on WhatsApp or copy" aria-haspopup="true"${label?'':' aria-label="Share"'}>🔗${label?' '+H.esc(label):''}</button>`; },
+  async copy(text){
+    try{ await navigator.clipboard.writeText(text); return true; }catch(e){}      // needs https or localhost
+    const t=document.createElement('textarea'); t.value=text; t.readOnly=true; t.style.cssText='position:fixed;top:0;left:0;opacity:0;font-size:16px';
+    document.body.appendChild(t); t.select(); let ok=false; try{ ok=document.execCommand('copy'); }catch(e){} t.remove(); return ok;
+  },
+  _pop:null,_by:null,
+  close(){ if(!this._pop) return false; this._pop.remove(); this._by.removeAttribute('aria-expanded'); this._pop=this._by=null; return true; },
+  /* drawn on the body, above every card and the menu bar; under the button, or over it when there is no room below */
+  open(b){
+    const text=b.dataset.share, p=document.createElement('div'); p.className='share-pop';
+    p.innerHTML=`<a href="${H.esc(this.wa(text))}" target="_blank" rel="noopener">💬 WhatsApp</a><button type="button">📋 Copy</button>`;
+    document.body.appendChild(p); this._pop=p; this._by=b; b.setAttribute('aria-expanded','true');
+    const r=b.getBoundingClientRect(), w=p.offsetWidth, h=p.offsetHeight, vw=document.documentElement.clientWidth;
+    p.style.left=Math.max(8,Math.min(r.right-w,vw-w-8))+scrollX+'px';
+    p.style.top=(r.bottom+6+h>innerHeight-8&&r.top-6-h>8?r.top-6-h:r.bottom+6)+scrollY+'px';
+    p.querySelector('a').onclick=()=>setTimeout(()=>this.close());
+    p.querySelector('button').onclick=async()=>{ const ok=await this.copy(text); this.close(); if(b.isConnected) b.focus(); H.toast(ok?'Copied. Paste it anywhere 📋':'Could not copy. Use WhatsApp instead'); };
+    p.querySelector('a').focus({preventScroll:true});
+  },
+};
+document.addEventListener('click',e=>{
+  if(!e.target.closest||e.target.closest('.share-pop')) return;
+  const b=e.target.closest('[data-share]'), same=b&&b===SHARE._by;
+  SHARE.close(); if(b&&!same) SHARE.open(b);
+});
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ const b=SHARE._by; if(SHARE.close()&&b.isConnected) b.focus(); } });
+if(typeof addEventListener==='function') addEventListener('resize',()=>SHARE.close());
+
 /* ---------- shared chrome ---------- */
 function decorateHero(){
   const page=document.body.dataset.page;

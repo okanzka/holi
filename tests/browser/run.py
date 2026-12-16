@@ -331,6 +331,58 @@ def dropdowns(browser, base):
         ctx.close()
 
 
+# 🔗 Share: the menu is on top and on screen, also at the bottom edge; copies the message; Escape, a click outside and a second click close it
+def share_menu(browser, base):
+    plan = {'cities': [{'code': 'PMI', 'city': 'Palma', 'cc': 'ES', 'ci': '2027-06-12', 'co': '2027-06-19', 'nights': 7}], 'flightPP': 84, 'cur': 'EUR', 'label': 'NUE → Palma',
+            'flights': [{'from': 'NUE', 'to': 'PMI', 'dep': '2027-06-12', 'ret': '2027-06-19', 'url': 'https://www.ryanair.com/x'}], 'booked': {}, 'adults': 2, 'children': 0,
+            'picks': [{'name': 'Hotel Sol', 'total': 300, 'link': 'https://h.test/sol'}], 'step': 1, 'kind': 'both'}
+    for wn, w in {**WIDTHS, 'small phone': 320}.items():
+        ctx, page = new_page(browser, base, w, [['heybe.stayPlan', plan]])
+        page.goto(f'{base}/hotels.html#stays')
+        b, pop = page.locator('[data-share]'), page.locator('.share-pop')
+        for where in ('start', 'center', 'end'):
+            b.evaluate('(e,w)=>e.scrollIntoView({block:w,behavior:"instant"})', where)
+            if where == 'start':
+                page.evaluate('scrollBy({top:-80,behavior:"instant"})')   # clear of the menu bar
+            b.click()
+            page.wait_for_timeout(250)
+            bad = pop.evaluate(COVERED)
+            check(f'share menu, button at {where} @ {w}: on top, on screen', not bad, bad[:3])
+            b.click()
+            check(f'share menu closes on a second click ({where} @ {w})', pop.count() == 0)
+        b.click()
+        page.keyboard.press('Escape')
+        check(f'share menu closes on Escape @ {w}', pop.count() == 0)
+        b.click()
+        href = pop.locator('a').get_attribute('href')
+        check(f'share menu links to WhatsApp with the plan @ {w}', href.startswith('https://api.whatsapp.com/send?text=') and 'Hotel%20Sol' in href, href[:80])
+        # like the home server (http, no clipboard API): the old copy command must do it
+        page.evaluate('''() => { Object.defineProperty(navigator, 'clipboard', {value: undefined, configurable: true}); window.__c = '';
+            document.addEventListener('copy', () => { window.__c = document.activeElement.value; }); }''')
+        pop.locator('button').click()
+        page.wait_for_timeout(150)
+        check(f'share menu copies without https @ {w}', 'Hotel Sol' in page.evaluate('window.__c') and 'Copied' in page.locator('.toast').inner_text())
+        check(f'no script errors while sharing @ {w}', not page.errors, page.errors[:2])
+        ctx.close()
+
+
+# a multi-city stop with the longest weather badge (typical + sea) stays inside its card, and the badge is no second pill
+def weather_in_chain(browser, base):
+    for w in (1280, 390, 320):
+        ctx, page = new_page(browser, base, w)
+        page.goto(f'{base}/index.html')
+        r = page.evaluate('''() => {
+            const badge = '<span class="wx">' + WX.inner({i:'🌦️',t:27,typ:true},{t:24,typ:true}) + '</span>';
+            const box = document.createElement('div'); box.className = 'picks';
+            box.innerHTML = '<div class="pick"><div class="chain"><span>NUE</span><i>✈</i><span>Palma de Mallorca <small>5n</small> ' + badge + ' <span>✅</span></span><i>✈</i><span>NUE</span></div></div>';
+            document.querySelector('main .card').appendChild(box);
+            const right = box.querySelector('.pick').getBoundingClientRect().right, sea = box.querySelector('.sea'), bg = e => getComputedStyle(e).backgroundColor;
+            return { out: Math.round(Math.max(...[...box.querySelectorAll('.chain *')].map(e => e.getBoundingClientRect().right)) - right), bg: [bg(sea), bg(box.querySelector('.wx'))] }; }''')
+        check(f'weather and sea stay inside a multi-city card @ {w}', r['out'] <= -8, r)
+        check(f'weather in a multi-city stop is plain text @ {w}', r['bg'] == ['rgba(0, 0, 0, 0)'] * 2, r)
+        ctx.close()
+
+
 # every flights place field offers 🌍 Anywhere (except the exact tickets of My flights and the friend's home)
 def anywhere_choices(browser, base):
     ctx, page = new_page(browser, base, WIDTHS['phone'])
@@ -412,6 +464,8 @@ def main():
             broken_storage(browser, base)
             party_words(browser, base)
             dropdowns(browser, base)
+            share_menu(browser, base)
+            weather_in_chain(browser, base)
             anywhere_choices(browser, base)
             route_tab(browser, base)
             nav_fits(browser, base)
