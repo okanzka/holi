@@ -33,3 +33,5 @@ You need [Node.js](https://nodejs.org) 18 or newer. There are no packages to ins
 4. The site opens at **http://localhost:8080**.
 
 You can also open `index.html` directly as a file. That works, but only with Ryanair prices.
+
+**How many people visited?** Run `node stats.js` on the computer that serves the site (last 7 days; `node stats.js 30` for 30). It counts people, page views, devices and countries with a random code in a cookie. No names or IP addresses are stored, and days older than 90 are deleted.

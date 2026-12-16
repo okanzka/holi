@@ -9,6 +9,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const stats = require('./stats.js');
 
 const PORT = +process.env.PORT || 8080;
 const ROOT = __dirname;
@@ -307,11 +308,15 @@ function resolveFile(pathname){
   if (!/^[\w-]+\.html$|^(css|js|background-image|icons|data)\/[^/]+$/i.test(rel)) return null;
   return file;
 }
-function serveFile(res, url){
+function serveFile(req, res, url){
   const file = resolveFile(url.pathname);
   if (!file) return send(res, 404, 'Not found', 'text/plain');
   fs.readFile(file, (err, data) => {
     if (err) return send(res, 404, 'Not found', 'text/plain');
+    if (/\.html$/i.test(file)) {                                            // a page view: count it
+      const cookie = stats.record(req.headers, path.basename(file), process.env.VISITS_DIR);
+      if (cookie) res.setHeader('Set-Cookie', cookie);
+    }
     send(res, 200, data, TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream');
   });
 }
@@ -339,7 +344,7 @@ const server = http.createServer((req, res) => {
   if (url.pathname === '/geo/city') return reply(res, cityGeo(url.searchParams), req);
   if (url.pathname === '/flights/live') return reply(res, flightLive(url.searchParams), req);
   if (url.pathname === '/serpapi/usage') return reply(res, serpUsage(), req);
-  serveFile(res, url);
+  serveFile(req, res, url);
 });
 server.on('error', e => {
   if (e.code === 'EADDRINUSE') {

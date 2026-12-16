@@ -11,3 +11,6 @@ _*.html
 serpapi.key
 __pycache__/
 .impeccable/
+
+# visit counter log (node stats.js)
+visits/
