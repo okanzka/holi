@@ -15,12 +15,20 @@ const each=(r,n)=>n>1?`all ${n} passengers · ${money(r.price/n,r.cur)} each`:'p
 /* ---------- one route: cheapest day strip and rides, for the way there and (round trip) the way back ---------- */
 function renderDays(dir){
   const s=S(), D=st[dir], list=days(dir==='out'?s.date:s.back,s.flex||0), el=$(dir==='out'?'#days':'#daysBack');
+  const early=d=>dir==='back'&&d<=st.out.day;             // a way back must come after the way there
   el.innerHTML=list.map(d=>{ const l=D.rides[d], c=cheapest(l);
     const txt=l===undefined?'…':l===null?'—':c?money(c.price,c.cur):'none';
-    return `<button type="button" class="day${d===D.day?' on':''}${d===(dir==='out'?s.date:s.back)?' wish':''}" data-d="${d}"${c?'':' disabled'}><small>${H.esc(H.nice(H.parse(d)))}</small><b>${txt}</b></button>`; }).join('');
-  const prices=list.map(d=>cheapest(D.rides[d])).filter(Boolean).map(c=>c.price), min=Math.min(...prices);
-  el.querySelectorAll('button[data-d]').forEach(b=>{ const c=cheapest(D.rides[b.dataset.d]); if(c&&c.price===min&&prices.length>1) b.classList.add('best');
-    b.onclick=()=>{ D.day=b.dataset.d; renderDays(dir); renderRides(dir); renderSum(); }; });
+    return `<button type="button" class="day${d===D.day?' on':''}${d===(dir==='out'?s.date:s.back)?' wish':''}" data-d="${d}"${c&&!early(d)?'':' disabled'}><small>${H.esc(H.nice(H.parse(d)))}</small><b>${txt}</b></button>`; }).join('');
+  const prices=list.filter(d=>!early(d)).map(d=>cheapest(D.rides[d])).filter(Boolean).map(c=>c.price), min=Math.min(...prices);
+  el.querySelectorAll('button[data-d]').forEach(b=>{ const c=cheapest(D.rides[b.dataset.d]); if(c&&!b.disabled&&c.price===min&&prices.length>1) b.classList.add('best');
+    b.onclick=()=>{ D.day=b.dataset.d; if(dir==='out'&&s.trip==='rt'){ fixBack(); renderDays('back'); renderRides('back'); } renderDays(dir); renderRides(dir); renderSum(); }; });
+}
+/* round trip: when the day back is not after the day there, or has no rides, take the cheapest later day */
+function fixBack(){
+  const s=S(), B=st.back, after=days(s.back,s.flex||0).filter(d=>d>st.out.day);
+  if(after.includes(B.day)&&(st.loading||(B.rides[B.day]||[]).length)) return;
+  const best=after.filter(d=>cheapest(B.rides[d])).sort((x,y)=>cheapest(B.rides[x]).price-cheapest(B.rides[y]).price)[0];
+  B.day=best||after[0]||null;
 }
 function rideRow(r){
   const icons=r.modes.map(m=>m==='train'?'🚆':'🚌').join(''), seats=r.seats!=null&&r.seats<=5?` · <b style="color:var(--pricey)">${r.seats} seat${r.seats>1?'s':''} left</b>`:'';
@@ -73,8 +81,9 @@ async function searchRoute(){
   if(st.key!==key) return;
   st.loading=false;
   // the wished day has nothing: show the cheapest day instead
-  ['out','back'].forEach(dir=>{ const D=st[dir], ds=Object.keys(D.rides);
-    if(ds.length&&!(D.rides[D.day]||[]).length){ const best=ds.filter(d=>cheapest(D.rides[d])).sort((x,y)=>cheapest(D.rides[x]).price-cheapest(D.rides[y]).price)[0]; if(best) D.day=best; } });
+  const O=st.out;
+  if(!(O.rides[O.day]||[]).length){ const best=Object.keys(O.rides).filter(d=>cheapest(O.rides[d])).sort((x,y)=>cheapest(O.rides[x]).price-cheapest(O.rides[y]).price)[0]; if(best) O.day=best; }
+  if(rt) fixBack();
   ['out',...(rt?['back']:[])].forEach(d=>{ renderDays(d); renderRides(d); }); renderSum();
 }
 

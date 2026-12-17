@@ -451,6 +451,118 @@ def nav_fits(browser, base):
         ctx.close()
 
 
+# Bugs found by the 20-user test (Dec 2026)
+def users_found(browser, base):
+    day = "n => H.fmt(H.add(new Date(), n))"
+    toast = lambda page: page.evaluate("(document.querySelector('.toast') || {}).innerText || ''")
+    trip = lambda page: page.evaluate("JSON.parse(localStorage.getItem('heybe.trip'))")
+
+    # flights: numbers stay inside their limits, also when a ± pill searches
+    ctx, page = new_page(browser, base, 1280)
+    page.goto(base + '/index.html?from=NUE&to=PMI')
+    for field, typed, want in (('adults', '-3', 1), ('adults', '99', 9), ('adults', '2.5', 3), ('children', '-2', 0)):
+        page.fill(f'input[name={field}]', typed)
+        page.click('#flexPills [data-v="1"]')
+        check(f'flights: {typed} {field} becomes {want}', trip(page)[field] == want, trip(page)[field])
+    page.evaluate("setAirport(document.querySelector('#f').to, 'NUE')")
+    page.click('#f button[type=submit]')
+    check('flights: the same From and To gives a message', 'the same' in toast(page) and trip(page)['to'] == 'PMI', trip(page)['to'])
+    # the two menus close on Escape
+    for host in ('#visaMs', '#alMs'):
+        page.click(host + ' .ms-btn')
+        opened = page.locator(host + '.open').count()
+        page.keyboard.press('Escape')
+        check(f'{host}: opens, and Escape closes it', opened == 1 and page.locator(host + '.open').count() == 0)
+    # a tab switch keeps "Anywhere" and the party
+    page.click('#tripType [data-v=open]')
+    page.evaluate("setAirport(document.querySelector('#viaLast'), 'ANY'); setAirport(document.querySelector('#viaEnd'), 'ANY')")
+    check('last stop tab, nothing picked: no "null" in the text', 'null' not in page.inner_text('#multiMode'))
+    page.fill('input[name=adults]', '4')
+    page.click('#tripType [data-v=ow]')
+    check('a tab switch keeps the number of adults', page.input_value('input[name=adults]') == '4', page.input_value('input[name=adults]'))
+    page.click('#tripType [data-v=open]')
+    v = [page.input_value('#viaLast'), page.input_value('#viaEnd')]
+    check('a tab switch keeps Last stop and Finish at = Anywhere', all('Anywhere' in x for x in v), v)
+    # Search uses the multi-city panel too
+    page.click('#tripType [data-v=mc]')
+    page.fill('#mcMin', '4')
+    page.fill('#mcMax', '6')
+    page.click('#f button[type=submit]')
+    check('Search uses the nights of the multi-city panel', '4–6 nights' in page.inner_text('#mcWindow'), page.inner_text('#mcWindow'))
+    check('20 users, flights: no script errors', not page.errors, page.errors[:2])
+    ctx.close()
+
+    # my flights: "+ Add flight" can be pressed again and again
+    for wn in ('desktop', 'tablet', 'phone'):
+        ctx, page = new_page(browser, base, WIDTHS[wn])
+        page.goto(base + '/index.html?trip=legs')
+        page.wait_for_selector('#legRows .leg-row')
+        try:
+            for _ in range(6):
+                page.click('#legAdd', timeout=3000)
+        except Exception:
+            pass
+        n = page.locator('#legRows .leg-row').count()
+        check(f'my flights @ {wn}: + Add flight six times gives 8 flights', n == 8, n)
+        ctx.close()
+
+    # hotels: no check-in in the past; a phone shows the total under the price, not shifted
+    ctx, page = new_page(browser, base, 390)
+    page.route('**/hotels/**', lambda r: r.fulfill(json={'ok': True, 'properties': [{'name': 'Hotel Sol', 'type': 'Hotel', 'link': 'https://h.test', 'night': 40, 'total': 280, 'rating': 4.1, 'source': 'Booking.com'}]}))
+    page.goto(base + '/hotels.html')
+    d = [page.evaluate(day, 20), page.evaluate(day, 27)]
+    page.fill('#f input[name=city]', 'Palma')
+    page.fill('#f input[name=ci]', d[0])
+    page.fill('#f input[name=co]', d[1])
+    page.click('#f button[type=submit]')
+    page.wait_for_selector('#live .item .amt')
+    x = page.evaluate("""() => { const left = e => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().left; };
+      const a = document.querySelector('#live .item .amt'); return [left(a), left(a.nextElementSibling)]; }""")
+    check('hotels @ phone: the total starts under the price', abs(x[0] - x[1]) < 2, x)
+    page.fill('#f input[name=ci]', page.evaluate(day, -20))
+    page.fill('#f input[name=co]', page.evaluate(day, -15))
+    page.click('#f button[type=submit]')
+    check('hotels: a check-in date in the past gives a message', 'from today' in toast(page), toast(page))
+    check('20 users, hotels: no script errors', not page.errors, page.errors[:2])
+    ctx.close()
+
+    # buses, round trip with ± days: the way back is after the way there, however cheap an earlier day is
+    place = lambda i, n: {'id': i, 'name': n, 'country': 'DE'}
+    ctx, page = new_page(browser, base, 390)
+    page.goto(base + '/bus.html')
+    d = [page.evaluate(day, n) for n in range(18, 26)]          # leave on d[2], back on d[3], ±2 days
+    page.evaluate("b => { H.save('bus', b); }", {'from': place('a', 'Berlin'), 'to': place('b', 'Munich'), 'date': d[2], 'back': d[3], 'trip': 'rt', 'flex': 2, 'adults': 1})
+    page.reload()
+    page.evaluate("""d => { FLIX.search = async q => q.from === 'b' && q.date === d[3] ? [] : [{ dep: q.date + 'T08:00:00+01:00', arr: q.date + 'T15:00:00+01:00', mins: 420,
+      price: q.from === 'b' && q.date <= d[2] ? 5 : 30, cur: 'EUR', transfers: 0, seats: 9, modes: ['bus'], fromSt: 'A', toSt: 'B', url: 'https://x.test' }]; }""", d)
+    page.fill('#adults', '2')
+    page.click('#f button[type=submit]')
+    page.wait_for_selector('#ridesBack .deal')
+    days = "() => [...document.querySelectorAll('#days .on, #daysBack .on')].map(b => b.dataset.d)"
+    on = page.evaluate(days)
+    check('bus round trip: the day back is after the day there', len(on) == 2 and on[1] > on[0], on)
+    check('bus round trip: days back before leaving cannot be picked', page.locator(f'#daysBack [data-d="{d[1]}"]').is_disabled())
+    page.locator(f'#days [data-d="{d[4]}"]').click()
+    on = page.evaluate(days)
+    check('bus round trip: a later day there moves the day back', on[0] == d[4] and on[1] > on[0], on)
+    x = page.evaluate("""() => { const l = s => document.querySelector('#rides .deal ' + s).getBoundingClientRect().left; return [l('.cost-add'), l('.amt')]; }""")
+    check('bus @ phone: "Trip cost" starts under the price', abs(x[0] - x[1]) < 2, x)
+    check('20 users, buses: no script errors', not page.errors, page.errors[:2])
+    ctx.close()
+
+    # small phone: cards stay inside the box they are in
+    ctx, page = new_page(browser, base, 320)
+    page.goto(base + '/bus.html')
+    out = page.evaluate("""() => ['picks', 'st-grid'].map(c => { const box = document.createElement('div'); box.className = c; box.innerHTML = '<div class="pick">x</div>';
+      document.querySelector('.card').append(box); const w = box.firstChild.getBoundingClientRect().right - box.getBoundingClientRect().right; box.remove(); return Math.round(w); })""")
+    check('cards @ 320: not wider than their box', max(out) <= 0, out)
+    # phone: the live-search counter goes away with the top of the page, so it never covers a field
+    page.evaluate("document.querySelector('nav.nav').classList.add('scrolled')")
+    shown = page.evaluate("(e => e ? getComputedStyle(e).display : 'none')(document.querySelector('.quota'))")
+    check('phone, scrolled down: the live-search counter covers no field', shown == 'none', shown)
+    ctx.close()
+
+
 def main():
     proc, base = start_server()
     try:
@@ -469,6 +581,7 @@ def main():
             anywhere_choices(browser, base)
             route_tab(browser, base)
             nav_fits(browser, base)
+            users_found(browser, base)
             if LIVE:
                 live_searches(browser, base)
             browser.close()

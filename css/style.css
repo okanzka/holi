@@ -9,11 +9,10 @@
   --field:#eef2f7; --field-focus:#ffffff;
   /* text */
   --ink:#14233a; --ink-soft:#46546a; --muted:#66748a;
-  --navy:#0f2a4a; --navy-2:#1d4f7a; --link:#1d5fa8; --gold:#f6b73c;
+  --navy:#0f2a4a; --link:#1d5fa8; --gold:#f6b73c;
   /* accent = sea, warm = sunset */
   --ocean:#c8102e; --ocean-d:#a50d26; --lagoon:#c8102e; --accent-tint:rgba(200,16,46,.10);
-  --coral:#ff5b37; --coral-d:#d9441f; --sun:#ff9f0a; --sun-l:#ffd60a;
-  --palm:#248a3d;
+  --coral-d:#d9441f; --sun:#ff9f0a; --sun-l:#ffd60a;
   /* semantic price tiers */
   --great:#248a3d; --good:#5e9e1c; --fair:#c27c00; --pricey:#d7372b;
   --g-bg:rgba(52,199,89,.14);  --g-fg:#1b7a34;
@@ -22,7 +21,7 @@
   --r-bg:rgba(255,69,58,.12);  --r-fg:#b3261e;
   --b-bg:rgba(29,95,168,.10);  --b-fg:#1d4f8a;
   /* dark "summary" slab */
-  --slab:#0f2a4a; --slab-2:#1d4f7a;
+  --slab:#0f2a4a;
   /* materials */
   --glass:rgba(255,255,255,.72); --glass-strong:rgba(255,255,255,.86);
   --scrim:rgba(0,0,0,.25);
@@ -33,7 +32,6 @@
   /* type */
   --font-b:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI Variable Text","Segoe UI",system-ui,Roboto,"Helvetica Neue",sans-serif;
   --font-d:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI Variable Display","Segoe UI",system-ui,Roboto,"Helvetica Neue",sans-serif;
-  --font-s:var(--font-d);
   /* motion — spring curves (damping 1.0 / ~0.8, response ≈ .4s) */
   --spring:cubic-bezier(.2,.8,.2,1);
   --spring-bounce:cubic-bezier(.3,1.35,.5,1);
@@ -50,16 +48,16 @@
     --bg:#000; --paper:#1c1c1e; --sand:#2c2c2e; --sand-2:#3a3a3c; --line:rgba(255,255,255,.1);
     --field:#2c2c2e; --field-focus:#1c1c1e;
     --ink:#f5f5f7; --ink-soft:#c7c7cc; --muted:#8e8e93;
-    --navy:#1c1c1e; --navy-2:#2c2c2e; --link:#4da8ff; --gold:#ffd27a;
+    --navy:#1c1c1e; --link:#4da8ff; --gold:#ffd27a;
     --ocean:#ff4d5e; --ocean-d:#ff6b79; --lagoon:#ff4d5e; --accent-tint:rgba(255,77,94,.16);
-    --coral:#ff6b4a; --coral-d:#ff8a6e; --sun-l:#ffd60a;
+    --coral-d:#ff8a6e; --sun-l:#ffd60a;
     --great:#30d158; --good:#9bd34a; --fair:#ffb340; --pricey:#ff6961;
     --g-bg:rgba(48,209,88,.18);  --g-fg:#5be37d;
     --l-bg:rgba(155,211,74,.16); --l-fg:#b5e07a;
     --y-bg:rgba(255,179,64,.18); --y-fg:#ffc864;
     --r-bg:rgba(255,105,97,.18); --r-fg:#ff8f88;
     --b-bg:rgba(41,151,255,.18); --b-fg:#7cc0ff;
-    --slab:#1c1c1e; --slab-2:#2c2c2e;
+    --slab:#1c1c1e;
     --glass:rgba(22,22,24,.68); --glass-strong:rgba(28,28,30,.86);
     --scrim:rgba(0,0,0,.5);
     --shadow:0 0 0 1px rgba(255,255,255,.06),0 10px 30px -12px rgba(0,0,0,.7);
@@ -207,7 +205,7 @@ html[data-theme="dark"] .seg button.on,html[data-theme="dark"] .seg-thumb{backgr
 .note{background:var(--b-bg);color:var(--ink-soft);padding:12px 16px;border-radius:var(--r-sm);font-size:.92rem}
 
 /* ---------- picks ---------- */
-.picks{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+.picks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px}
 .pick{position:relative;background:var(--sand);border-radius:20px;padding:22px 20px 18px;overflow:hidden;transition:transform var(--t) var(--spring),box-shadow .3s}
 .pick:active{transform:scale(.985)}
 .pick:has(.b-great){background:linear-gradient(180deg,#eaf8ef,var(--sand) 70%)}
@@ -224,6 +222,7 @@ html[data-theme="dark"] .seg button.on,html[data-theme="dark"] .seg-thumb{backgr
 .pick .actions > .btn{flex:1 1 0}
 .pick .actions > .btn.primary{flex-basis:100%}
 .pick .actions > .btn.share{flex:0 0 auto}
+@media (max-width:430px){.pick .actions > .btn:not(.primary){padding-inline:9px}}   /* so 🔗 stays in the row */
 .b-great{background:var(--great)}.b-good{background:var(--good)}.b-fair{background:var(--fair)}.b-pricey{background:var(--pricey)}
 
 /* 🔗 Share menu: on the body, above the cards, the menu bar and the toast */
@@ -274,6 +273,7 @@ table.matrix{border-collapse:separate;border-spacing:4px;width:100%;min-width:56
 .item.best{background:var(--b-bg);box-shadow:inset 0 0 0 1.5px var(--ocean)}
 .item .t{font-weight:600}
 .item .s{font-size:.86rem;color:var(--ink-soft)}
+.item .amt + .hint{text-align:right}
 .item .amt{font:700 1.3rem/1.1 var(--font-d);letter-spacing:-.02em;color:var(--ink);text-align:right;font-variant-numeric:tabular-nums}
 .x{border:0;background:transparent;cursor:pointer;color:var(--muted);font-size:1.05rem;padding:4px 8px;border-radius:8px;transition:background-color .2s,color .2s,transform var(--t-fast)}
 .x:active{transform:scale(.9)}
@@ -320,7 +320,7 @@ footer .s{font:700 1.3rem/1.4 var(--font-d);letter-spacing:-.03em;color:#fff}
   .hero{padding:52px 0 120px}
   .hero.small{padding:40px 0 112px}
   .item{grid-template-columns:1fr}
-  .item .amt{text-align:left}
+  .item .amt,.item .amt + .hint{text-align:left}
   /* phone: compact one-line nav (scrolls sideways on very narrow screens instead of wrapping) */
   .nav .wrap{gap:10px;height:52px}
   .logo{font-size:1.15rem;gap:4px}
@@ -410,7 +410,6 @@ html,body{overflow-x:clip;max-width:100%}
   .loading::before{-webkit-mask-position:0 0,0 0;mask-position:0 0,0 0}
   .loading::after{transform:translate(62px,6px)}
 }
-@keyframes bob{50%{opacity:.4}}
 .check{display:flex;align-items:center;gap:8px;font-weight:500;color:var(--ink-soft);cursor:pointer}
 .check input{width:auto}
 .hidden{display:none!important}
@@ -614,7 +613,7 @@ html[data-theme="dark"] .cal-sum{box-shadow:0 0 0 1px rgba(255,255,255,.08)}
 .st-arrow{font-style:normal;color:var(--muted)}
 .st-head{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:14px}
 .st-head h3{font-size:1.35rem;margin:0}
-.st-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px}
+.st-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:16px}
 .st-card{background:var(--sand);border-radius:18px;overflow:hidden;display:flex;flex-direction:column;transition:transform var(--t) var(--spring),box-shadow .3s}
 @media (hover:hover){.st-card:hover{box-shadow:var(--shadow)}}
 .st-card:active{transform:scale(.985)}
@@ -710,7 +709,8 @@ html[data-theme="dark"] .theme-btn .moon{transform:none;opacity:1}
 .nav:not(.scrolled) .quota{background:rgba(255,255,255,.16);color:#fff}
 @media (max-width:900px){.quota .q-long{display:none}.quota .q-short{display:inline}}
 /* phones: no room left in the bar, so it hangs just under it on the right */
-@media (max-width:560px){.nav .wrap{position:relative}.quota{position:absolute;top:calc(100% + 6px);right:16px;margin:0;padding:3px 9px;font-size:.7rem}}
+@media (max-width:560px){.nav .wrap{position:relative}.quota{position:absolute;top:calc(100% + 6px);right:16px;margin:0;padding:3px 9px;font-size:.7rem}
+  .nav.scrolled .quota{display:none}}   /* below the bar it would cover the fields scrolling under it */
 
 /* ---------- nav over the hero: clear glass on the photo, frosted once you scroll past ---------- */
 .nav{margin-bottom:-56px;transition:background-color .35s ease,box-shadow .35s ease}
@@ -830,7 +830,7 @@ html:not([data-theme="dark"]) .hero.photo{--fade:150px;
 .deal.ride .amt{display:flex;flex-direction:column;align-items:flex-end;text-align:right}
 /* phone: price, note and button share one line under the ride */
 @media (max-width:760px){.deal.ride .amt{flex-direction:row;flex-wrap:wrap;align-items:center;gap:2px 10px;text-align:left}
-  .deal.ride .amt small{flex:1;min-width:0}.deal.ride .amt .btn{margin-top:0 !important}}
+  .deal.ride .amt small{flex:1;min-width:0}.deal.ride .amt .btn{margin-top:0 !important}.deal.ride .amt .cost-add{margin-left:0}}
 
 /* ---------- ticket cards: a plain brand-red stub on the left, a perforated tear line, notches top and bottom ----------
    The card paints nothing itself: ::before is the stub, ::after the main ticket, so nothing is clipped

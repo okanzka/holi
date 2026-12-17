@@ -17,6 +17,16 @@ const H = {
   save(k,v){ try{ localStorage.setItem('heybe.'+k,JSON.stringify(v)); }catch(e){} },
   money(n,cur){ if(n==null||isNaN(n)) return '—'; return (cur||H.trip().currency||'EUR')+' '+Math.round(n).toLocaleString('en-US'); },
   esc(s){ return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); },
+  /* "1 night", "2 nights"; many: an irregular plural ("children") */
+  count(n,one,many){ return n+' '+(n===1?one:many||one+'s'); },
+  /* a button with a menu under it (visa, airlines): its button opens and closes it, a click outside or Escape closes it */
+  menu(host){
+    const btn=host.querySelector('.ms-btn'), set=open=>{ host.classList.toggle('open',open); btn.setAttribute('aria-expanded',open); };
+    set(false);
+    btn.onclick=()=>{ set(!host.classList.contains('open')); H.fit(host.querySelector('.ms-pop')); };
+    document.addEventListener('click',e=>{ if(!host.contains(e.target)) set(false); });
+    document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&host.classList.contains('open')){ set(false); btn.focus(); } });
+  },
   toast(msg){ let t=document.querySelector('.toast'); if(!t){ t=document.createElement('div'); t.className='toast'; document.body.appendChild(t); }
     t.textContent=msg; t.classList.add('show'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('show'),2600); },
   /* open each http(s) link in its own tab; returns how many the browser blocked
@@ -110,12 +120,19 @@ const H = {
     ['start','end'].forEach(k=>{ const d=day(qp.get(k)); if(d) patch[k]=d; });
     return patch;
   },
+  /* dates from a link, made to fit trip t: a new start moves the end along (same length), an end before the start is dropped */
+  fixDates(patch,t){
+    const p={...patch};
+    if(p.start){ if(!(p.end>p.start)) p.end=H.fmt(H.add(H.parse(p.start),Math.max(1,H.diff(H.parse(t.start),H.parse(t.end))))); }
+    else if(p.end&&p.end<=t.start) delete p.end;
+    return p;
+  },
   alLogo(code,withName){ code=code||'FR'; const n=AIRLINES[code]||code;
     return `<span class="al" title="${H.esc(n)}"><img src="https://pics.avs.io/64/64/${code}.png" alt="${H.esc(n)}" loading="lazy">${withName?`<b>${H.esc(n)}</b>`:''}</span>`; },
   flag(cc){ return /^[A-Za-z]{2}$/.test(cc||'')?`<img class="flag" src="https://flagcdn.com/w40/${cc.toLowerCase()}.png" alt="${cc}" loading="lazy">`:''; },
 };
 
-/* IATA airline codes → names (square logos from images.kiwi.com, pics.avs.io as fallback) */
+/* IATA airline codes → names */
 const AIRLINES={FR:'Ryanair',RK:'Ryanair UK',AL:'Malta Air (Ryanair)',RR:'Buzz (Ryanair)',OE:'Lauda Europe (Ryanair)',
   W6:'Wizz Air',PC:'Pegasus',XQ:'SunExpress',TK:'Turkish Airlines',EW:'Eurowings',LH:'Lufthansa',U2:'easyJet',DE:'Condor',VY:'Vueling',
   VF:'AJet',GQ:'Sky Express',CA:'Air China',W4:'Wizz Air Malta',EI:'Aer Lingus',SK:'SAS',AZ:'ITA Airways',LO:'LOT',OU:'Croatia Airlines',JU:'Air Serbia',FZ:'flydubai',QR:'Qatar Airways',EK:'Emirates',KK:'AtlasGlobal',X3:'TUIfly',BY:'TUI',V7:'Volotea',EN:'Air Dolomiti','4U':'Germanwings',OS:'Austrian',LX:'SWISS',KL:'KLM',AF:'Air France',BA:'British Airways',IB:'Iberia',A3:'Aegean',TP:'TAP Portugal',
@@ -888,7 +905,7 @@ const TP = {
      Asking each departure day for the cheapest fare per destination (unique=true) fills those in.
      A day that fails is skipped: the month search already gave a result. */
   async everywhere(base,outFrom,outTo,signal){
-    const rows=await Promise.all(this.days(outFrom,outTo).map(d=>
+    const rows=await Promise.all(this.days(outFrom,outTo).filter(d=>!base.return_at||d.slice(0,7)<=base.return_at).map(d=>
       this.get('/aviasales/v3/prices_for_dates',{...base,departure_at:d,unique:'true'},signal).catch(()=>[])));
     NET.check(signal);
     return rows.flat().filter(Boolean);
@@ -896,6 +913,7 @@ const TP = {
   async roundTrips({from,to,outFrom,outTo,inFrom,inTo,minN,maxN,currency,direct,signal}){
     const out=[];
     for(const m1 of this.months(outFrom,outTo)) for(const m2 of this.months(inFrom,inTo)){
+      if(m2<m1) continue;                       // back before leaving: Travelpayouts answers 400, which lost every other month too
       const rows=await this.get('/aviasales/v3/prices_for_dates',{origin:from||'',destination:to||'',departure_at:m1,return_at:m2,
         one_way:'false',direct:direct?'true':'false',sorting:'price',unique:'false',limit:1000,currency:(currency||'EUR').toLowerCase()},signal);
       (rows||[]).forEach(x=>{ if(!this.inRange(x.departure_at,outFrom,outTo)||!this.inRange(x.return_at,inFrom,inTo)) return;
@@ -978,7 +996,7 @@ const TABS = {
   patch(tab){
     const today=new Date(); today.setHours(0,0,0,0);
     const p={from:'NUE',to:'ANY',city:'',start:H.fmt(H.add(today,30)),end:H.fmt(H.add(today,37)),flex:2,nearby:true,minNights:0,budget:0,direct:false,
-      viaMid:null,viaLast:null,viaEnd:null,mcMust:null,meetFrom:null,legs:[],legGap:1,routeStops:['ANY','ANY'],routeEnd:null,routeAnyOrder:false,routeNights:[],...(H.load('tabs',{})[tab]||{})};
+      viaMid:null,viaLast:null,viaEnd:null,mcMust:null,mcStops:1,mcCities:2,mcMin:3,mcMax:5,meetFrom:null,legs:[],legGap:1,routeStops:['ANY','ANY'],routeEnd:null,routeAnyOrder:false,routeNights:[],...(H.load('tabs',{})[tab]||{})};
     if(H.parse(p.start)<today){ const len=Math.max(1,H.diff(H.parse(p.start),H.parse(p.end)||H.parse(p.start)));
       p.start=H.fmt(H.add(today,7)); p.end=H.fmt(H.add(today,7+len)); }
     return p;

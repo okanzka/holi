@@ -104,7 +104,7 @@ function renderLive(){
     return `<div class="item" data-card="${i}"><div>
       <div class="t">${p.hostel?'🛏️':'🏨'} ${H.esc(p.name)}${p.rating?`<span class="stay-pill">⭐ ${p.rating}</span>`:''}</div>
       <div class="s">${H.esc(p.type||'Hotel')}${p.source?' · cheapest on '+H.esc(p.source):''}</div></div>
-      <div class="row">${p.noPrice?'<div class="hint">no price for these dates</div>':`<div><div class="amt">${H.money(p.tot/n,cur)}<span class="hint"> /night</span></div><div class="hint" style="text-align:right">${H.money(p.tot,cur)} total</div></div>`}
+      <div class="row">${p.noPrice?'<div class="hint">no price for these dates</div>':`<div><div class="amt">${H.money(p.tot/n,cur)}<span class="hint"> /night</span></div><div class="hint">${H.money(p.tot,cur)} total</div></div>`}
       ${p.noPrice?'':`<button class="btn ghost sm" data-live="${i}" title="Save to your shortlist" aria-label="Save ${H.esc(p.name)} to your shortlist">♡</button>`}
       <a class="btn primary sm" href="${H.esc(b.url)}" target="_blank" rel="noopener" title="Opens ${H.esc(b.site)} for this place with your dates">Book on ${H.esc(b.site)} ↗</a></div></div>`; }).join('');
   box.querySelectorAll('[data-live]').forEach(b=>b.onclick=()=>{ const p=L[+b.dataset.live];
@@ -126,7 +126,7 @@ function renderCountry(box,n,cur){
     return `<div class="item${i===0&&c.typical!=null?' best':''}"><div>
       <div class="t">${i===0&&c.typical!=null?'🏆 ':'📍 '}${H.esc(c.city)}${over?'<span class="stay-pill" style="background:var(--r-bg);color:var(--r-fg)">over budget</span>':''}</div>
       <div class="s">${c.priced?`${c.priced} place${c.priced>1?'s':''} checked`:'no prices for these dates'}</div></div>
-      <div class="row">${c.typical==null?'':`<div><div class="amt">${H.money(c.typical,cur)}<span class="hint"> /night typical</span></div><div class="hint" style="text-align:right">from ${H.money(c.cheapest,cur)}</div></div>`}
+      <div class="row">${c.typical==null?'':`<div><div class="amt">${H.money(c.typical,cur)}<span class="hint"> /night typical</span></div><div class="hint">from ${H.money(c.cheapest,cur)}</div></div>`}
       <button class="btn primary sm" data-city="${H.esc(c.city)}" aria-label="See stays in ${H.esc(c.city)}">See stays</button></div></div>`; }).join('');
   box.querySelectorAll('[data-city]').forEach(b=>b.onclick=()=>{ S.city=b.dataset.city; $('#f').city.value=S.city; save(); selected=null; render(); liveSearch();
     $('#live').scrollIntoView({behavior:'smooth',block:'nearest'}); });
@@ -141,14 +141,14 @@ function renderShortlist(){
   $('#bookAll').classList.toggle('hidden',!L.length); $('#bookSel').classList.toggle('hidden',!L.length);
   const ids=new Set(L.map(h=>String(h.id))); [...picked].forEach(id=>{ if(!ids.has(id)) picked.delete(id); });
   const paintSel=()=>{ const b=$('#bookSel'); b.disabled=!picked.size; b.textContent=picked.size?`Book selected (${picked.size}) ↗`:'Book selected'; }; paintSel();
-  if(!L.length){ $('#shortlist').innerHTML=`<div class="empty">Nothing saved for ${H.esc(S.city)} yet. Pick dates above, browse the sites, and save your favourites. 🌺</div>`; return; }
+  if(!L.length){ $('#shortlist').innerHTML=`<div class="empty">Nothing saved${S.city?' for '+H.esc(S.city):''} yet. Pick dates above, browse the sites, and save your favourites. 🌺</div>`; return; }
   $('#shortlist').innerHTML=L.map((h,i)=>{
     const over=S.budget&&h.pn>+S.budget;
     const safeLink=/^https?:\/\//i.test(h.link)?h.link:'';
     return `<div class="item${i===0?' best':''}"><div>
       <div class="t"><input type="checkbox" data-pick="${h.id}"${picked.has(String(h.id))?' checked':''} aria-label="Select ${H.esc(h.name)} for booking" style="width:auto;padding:0;box-shadow:none;margin:0 8px 0 0;vertical-align:-2px">${i===0?'🏆 ':''}${H.esc(h.name)}${h.rating?`<span class="stay-pill">⭐ ${h.rating}</span>`:''}${over?'<span class="stay-pill" style="background:var(--r-bg);color:var(--r-fg)">over budget</span>':''}</div>
-      <div class="s">${H.esc(h.site)}${h.area?' · '+H.esc(h.area):''} · ${H.short(H.parse(h.ci))} → ${H.short(H.parse(h.co))} (${h.nights} nights)</div></div>
-      <div class="row"><div><div class="amt">${H.money(h.pn,h.cur)}<span class="hint"> /night</span></div><div class="hint" style="text-align:right">${H.money(h.price,h.cur)} total</div></div>
+      <div class="s">${H.esc(h.site)}${h.area?' · '+H.esc(h.area):''} · ${H.short(H.parse(h.ci))} → ${H.short(H.parse(h.co))} (${H.count(h.nights,'night')})</div></div>
+      <div class="row"><div><div class="amt">${H.money(h.pn,h.cur)}<span class="hint"> /night</span></div><div class="hint">${H.money(h.price,h.cur)} total</div></div>
       <a class="btn primary sm" href="${H.esc(bookUrl(h))}" target="_blank" rel="noopener" title="${safeLink?'Open your saved link':'Search this place on Booking.com with your dates'}">Book ↗</a>
       <button class="x" data-del="${h.id}" title="Remove">✕</button></div></div>`;
   }).join('');
@@ -171,6 +171,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   paint();
   f.ci.onchange=()=>{ if(f.co.value<=f.ci.value) f.co.value=H.fmt(H.add(H.parse(f.ci.value),3)); };
   f.onsubmit=e=>{ e.preventDefault();
+    if(f.ci.value<H.fmt(new Date())){ H.toast('Pick a check-in date from today on'); f.ci.focus(); return; }
     if(f.co.value<=f.ci.value){ H.toast('Check-out must be after check-in'); return; }
     Object.assign(S,{city:f.city.value.trim(),ci:f.ci.value,co:f.co.value,adults:+f.adults.value||1,children:+f.children.value||0,rooms:+f.rooms.value||1,budget:f.budget.value});
     save(); selected=null; render(); liveSearch(); };

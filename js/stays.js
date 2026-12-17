@@ -128,13 +128,13 @@ const STAYS = {
     }
     return list;
   },
-  /* hotels page: every kind of place, cheapest first; a max per night drops the priced places above it */
   /* -> {site,url}: the site that gave the cheapest price (Booking.com if unknown), searched for this place with the dates filled in */
   book(p,o){
     const src=String(p.source||'').toLowerCase().replace(/\.com$|\s.*$/,'');
     const s=HOTEL_SITES.find(x=>src&&x.name.toLowerCase().replace(/\.com$|\s.*$/,'')===src&&x.name!=='Google Hotels')||HOTEL_SITES[0];
     return {site:s.name,url:s.url({...o,city:[p.name,o.city].filter(Boolean).join(', '),stars:''})};
   },
+  /* hotels page: every kind of place, cheapest first; a max per night drops the priced places above it */
   live(props,nights,budget){
     const max=+budget||0;
     return this.pick(props,'both',nights,24).filter(p=>!max||p.noPrice||(p.night||p.tot/nights)<=max);
@@ -180,20 +180,20 @@ function renderStayWizard(box){
   if(step<n){
     const c=P.cities[step], kind=P.kind||'both';
     body=`<div class="st-head"><div><h3>Where to stay in ${H.flag(c.cc)} ${H.esc(c.city)}</h3>
-        <p class="sub" style="margin:0">${H.nice(H.parse(c.ci))} → ${H.nice(H.parse(c.co))} · ${c.nights} night${c.nights>1?'s':''}${typeof WX!=='undefined'?' '+WX.badge({dest:c.code,dep:c.ci,ret:c.co}):''} · ${P.adults} adult${P.adults>1?'s':''}${P.children?` + ${P.children} child`:''}</p></div>
+        <p class="sub" style="margin:0">${H.nice(H.parse(c.ci))} → ${H.nice(H.parse(c.co))} · ${H.count(c.nights,'night')}${typeof WX!=='undefined'?' '+WX.badge({dest:c.code,dep:c.ci,ret:c.co}):''} · ${H.count(P.adults,'adult')}${P.children?' + '+H.count(P.children,'child','children'):''}</p></div>
         <div class="seg" id="stKind"><button type="button" data-k="both" class="${kind==='both'?'on':''}">Both</button><button type="button" data-k="hostel" class="${kind==='hostel'?'on':''}">Hostels</button><button type="button" data-k="hotel" class="${kind==='hotel'?'on':''}">Hotels</button></div></div>
       <div class="st-map hidden" id="stMap"></div>
       <div class="st-grid" id="stGrid"><div class="loading" style="grid-column:1/-1">Looking for places to stay in ${H.esc(c.city)}…</div></div>
       <div class="st-own"><b>Found somewhere yourself?</b>
-        <div class="sites" style="margin:10px 0">${STAYS.links(c,P.adults).map(s=>`<a class="site" href="${H.esc(s.url)}" target="_blank" rel="noopener"><span class="dot" style="background:${s.color}">${s.ab}</span><span>${s.name}<small>${c.nights} nights ↗</small></span></a>`).join('')}</div>
-        <form class="row" id="stManual"><input name="name" placeholder="Place name" required style="flex:2;min-width:180px"><input name="total" type="number" min="0" step="1" placeholder="Total for ${c.nights} nights" required style="flex:1;min-width:150px"><input name="link" type="url" placeholder="Link (optional)" style="flex:2;min-width:180px"><button class="btn primary sm">Use this</button></form>
+        <div class="sites" style="margin:10px 0">${STAYS.links(c,P.adults).map(s=>`<a class="site" href="${H.esc(s.url)}" target="_blank" rel="noopener"><span class="dot" style="background:${s.color}">${s.ab}</span><span>${s.name}<small>${H.count(c.nights,'night')} ↗</small></span></a>`).join('')}</div>
+        <form class="row" id="stManual"><input name="name" placeholder="Place name" required style="flex:2;min-width:180px"><input name="total" type="number" min="0" step="1" placeholder="Total for ${H.count(c.nights,'night')}" required style="flex:1;min-width:150px"><input name="link" type="url" placeholder="Link (optional)" style="flex:2;min-width:180px"><button class="btn primary sm">Use this</button></form>
         <p class="hint" style="margin-top:8px"><a href="#" id="stSkip">No booking needed here (friends, night bus…) → skip</a></p></div>`;
   }else{
     const stays=P.picks.reduce((s,p)=>s+(p?p.total:0),0), fl=P.flightPP?P.flightPP*pax:null, G=COSTS.sum(P.cur,pax), all=stays+G.total+(fl||0);
     body=`<h3>Your trip, all costs</h3>
       <div class="list">${P.cities.map((c,i)=>{ const p=P.picks[i];
-        return `<div class="item${p?'':' missing'}"><div><div class="t">${H.flag(c.cc)} ${H.esc(c.city)} · ${c.nights} night${c.nights>1?'s':''}</div>
-          <div class="s">${p?`${p.total===0&&!p.link?'🚌 No booking':p.manual?'🏠 Your pick':p.hostel?'🛏️ Hostel':'🏨 Hotel'} ·${p.link?`<a href="${H.esc(p.link)}" target="_blank" rel="noopener">${H.esc(p.name)} ↗</a>`:H.esc(p.name)}${p.rating?` · ⭐ ${(+p.rating).toFixed(1)}`:''}`:'Not chosen yet'} · ${H.short(H.parse(c.ci))} → ${H.short(H.parse(c.co))}</div></div>
+        return `<div class="item${p?'':' missing'}"><div><div class="t">${H.flag(c.cc)} ${H.esc(c.city)} · ${H.count(c.nights,'night')}</div>
+          <div class="s">${p?`${p.total===0&&!p.link?'🚌 No booking':p.manual?'🏠 Your pick':p.hostel?'🛏️ Hostel':'🏨 Hotel'} · ${p.link?`<a href="${H.esc(p.link)}" target="_blank" rel="noopener">${H.esc(p.name)} ↗</a>`:H.esc(p.name)}${p.rating?` · ⭐ ${(+p.rating).toFixed(1)}`:''}`:'Not chosen yet'} · ${H.short(H.parse(c.ci))} → ${H.short(H.parse(c.co))}</div></div>
           <div class="row"><span class="amt">${p?money(p.total):'—'}</span><button class="btn ghost sm" data-step="${i}">${p?'Change':'Choose'}</button></div></div>`; }).join('')}</div>
       ${costsBlock(G,P.cur)}
       <div class="st-total">
@@ -272,10 +272,11 @@ async function fillSuggestions(grid,c,P,choose){
   const ctrP=STAYS.centre(c.city+(c.cc?', '+c.cc:''));                 // asked while the hotels load
   let props;
   try{ props=await STAYS.search(c,P.adults,P.cur); }
-  catch(e){ grid.innerHTML=`<div class="empty" style="grid-column:1/-1">Could not load suggestions: ${H.esc(e.message)}. Use the sites below instead.</div>`; return; }
+  catch(e){ if(grid.isConnected) grid.innerHTML=`<div class="empty" style="grid-column:1/-1">Could not load suggestions: ${H.esc(e.message)}. Use the sites below instead.</div>`; return; }
   const kind=P.kind||'both', short=STAYS.pick(props,kind,c.nights,12), full=STAYS.pick(props,kind,c.nights,36);
   if(!short.length){ grid.innerHTML=`<div class="empty" style="grid-column:1/-1">No ${kind==='hostel'?'hostels':kind==='hotel'?'hotels':'places'} found for these dates. Try another filter or the sites below.</div>`; return; }
-  drawSuggestions(grid,c,P,choose,short,full,await ctrP);
+  const ctr=await ctrP;
+  if(grid.isConnected) drawSuggestions(grid,c,P,choose,short,full,ctr);   // else: another city, or the total, was opened while the places loaded
 }
 
 /* the cards; with more places than fit, a button at the end shows them all */

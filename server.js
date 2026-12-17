@@ -252,7 +252,7 @@ async function hotelCountry(q, search = hotelFree){
 
 /* Live fares for every airline (Google Flights through SerpApi): one search per date pair, cached for an hour */
 const flightCache = new Map();
-async function flightLive(q){                                            // q: URLSearchParams with from, to, dep, ret?, adults, currency
+async function flightLive(q){                                            // q: URLSearchParams with from, to, dep, ret?, adults, currency, cabin?
   const from = (q.get('from') || '').toUpperCase(), to = (q.get('to') || '').toUpperCase(), dep = q.get('dep') || '', ret = q.get('ret') || '';
   const isDate = v => /^\d{4}-\d{2}-\d{2}$/.test(v), isAp = v => /^[A-Z]{3}$/.test(v);
   if (!isAp(from) || !isAp(to) || !isDate(dep) || (ret && (!isDate(ret) || ret < dep)))
@@ -262,6 +262,8 @@ async function flightLive(q){                                            // q: U
   const p = new URLSearchParams({ engine: 'google_flights', departure_id: from, arrival_id: to, outbound_date: dep, type: ret ? '1' : '2',
     adults: String(Math.min(9, Math.max(1, +q.get('adults') || 1))), currency: (q.get('currency') || 'EUR').toUpperCase().slice(0, 3), hl: 'en', gl: 'de' });
   if (ret) p.set('return_date', ret);
+  const cabin = { premium_economy: '2', business: '3', first: '4' }[q.get('cabin')];
+  if (cabin) p.set('travel_class', cabin);
   const ck = p.toString(), hit = flightCache.get(ck);
   if (hit && Date.now() - hit.t < 3600 * 1000) return out(200, hit.body);
   p.set('api_key', key);

@@ -59,6 +59,8 @@ const HOL = {
   /* every holiday of the year, by date (plus your own days off when plans are given) */
   year(y,plans){ return [...HOL.bavaria(y),...HOL.turkey(y),...HOL.mine(y,plans)].sort((a,b)=>a.date.localeCompare(b.date)||a.country.localeCompare(b.country)); },
   byDate(y,plans){ const m={}; HOL.year(y,plans).forEach(h=>(m[h.date]=m[h.date]||[]).push(h)); return m; },
+  /* the same for every day from a to b (a month's grid can reach into the next year) */
+  between(a,b,plans){ const m={}; for(let y=a.getFullYear();y<=b.getFullYear();y++) Object.assign(m,HOL.byDate(y,plans)); return m; },
   hasEid(y){ return !!HOL.EID[y]; },
 };
 
@@ -84,9 +86,10 @@ function calendarPage(){
   const visible=list=>(list||[]).filter(h=>show[h.country]!==false);   // your own days off (MY) always show
 
   function month(){
-    const y=view.getFullYear(), m=view.getMonth(), plans=PLANS.all(), hol=HOL.byDate(y,plans);
+    const y=view.getFullYear(), m=view.getMonth(), plans=PLANS.all();
     document.getElementById('hcTitle').textContent=view.toLocaleDateString('en-GB',{month:'long',year:'numeric'});
     const start=H.add(view,-((view.getDay()+6)%7));   // Monday first
+    const hol=HOL.between(start,H.add(start,41),plans);
     let html=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>`<div class="hc-dow">${d}</div>`).join('');
     for(let i=0;i<42;i++){
       const d=H.add(start,i), k=H.fmt(d), hs=visible(hol[k]), ps=(plans[k]||[]).filter(p=>!p.off);

@@ -79,12 +79,11 @@ function visaMultiSelect(host,onChange){
   host.innerHTML=`<button type="button" class="ms-btn"><span class="ms-val"></span><span class="ms-car">▾</span></button>
     <div class="ms-pop"><div class="ms-quick"><button type="button" data-p="nov">No visa needed</button><button type="button" data-p="easy">+ easy visas</button><button type="button" data-p="all">All</button></div>
     ${VISA.CATS.map(c=>`<label class="ms-opt"><input type="checkbox" value="${c.k}"><span>${c.icon} <b>${c.label}</b><small>${c.hint}</small></span></label>`).join('')}</div>`;
-  const btn=host.querySelector('.ms-btn'), boxes=[...host.querySelectorAll('input')];
+  const boxes=[...host.querySelectorAll('input')];
   const paint=()=>{ const sel=VISA.selected(); boxes.forEach(b=>b.checked=sel.includes(b.value)); host.querySelector('.ms-val').textContent=VISA.summary(sel); };
   const commit=sel=>{ H.setTrip({visaSel:sel}); paint(); onChange&&onChange(sel); };
-  btn.onclick=e=>{ e.stopPropagation(); host.classList.toggle('open'); H.fit(host.querySelector('.ms-pop')); };
+  H.menu(host);
   boxes.forEach(b=>b.onchange=()=>{ const sel=boxes.filter(x=>x.checked).map(x=>x.value); commit(sel.length?sel:VISA.ALL); });
   host.querySelectorAll('[data-p]').forEach(p=>p.onclick=()=>commit({nov:['free','schengen'],easy:['free','schengen','evisa','voa','eta'],all:VISA.ALL}[p.dataset.p]));
-  document.addEventListener('click',e=>{ if(!host.contains(e.target)) host.classList.remove('open'); });
   paint();
 }
