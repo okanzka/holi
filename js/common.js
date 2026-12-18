@@ -71,7 +71,7 @@ const H = {
   alOf(d){ return (d&&d.airline)||H.carrier(d&&d.outFlight); },
   /* Ryanair group fare (live Ryanair, or a Ryanair group airline found by Aviasales) */
   RY:['FR','RK','AL','RR','OE'],
-  isRyanair(d){ const ry=H.RY; return d.src!=='tp'||ry.includes(H.alOf(d))||ry.includes(d.inAirline); },
+  isRyanair(d){ const ry=H.RY; return !d.src||d.src==='ryanair'||ry.includes(H.alOf(d))||ry.includes(d.inAirline); },
   /* Airlines menu: is airline c ticked under the filter {noRyanair,sel}? ("All airlines" = every box ticked) */
   alTicked(c,{noRyanair,sel}={}){ return sel&&sel.size?sel.has(c):!(noRyanair&&H.RY.includes(c)); },
   /* Airlines menu: the filter for the ticked boxes. Ryanair unticked = "Without Ryanair" (its days show the other airline);
@@ -127,8 +127,9 @@ const H = {
     else if(p.end&&p.end<=t.start) delete p.end;
     return p;
   },
-  alLogo(code,withName){ code=code||'FR'; const n=AIRLINES[code]||code;
-    return `<span class="al" title="${H.esc(n)}"><img src="https://pics.avs.io/64/64/${code}.png" alt="${H.esc(n)}" loading="lazy">${withName?`<b>${H.esc(n)}</b>`:''}</span>`; },
+  alLogo(code,withName){ code=code||'FR'; const n=AIRLINES[code]||code;    // code: an IATA code, or an airline's name when Google gave no code
+    const img=/^[A-Z0-9]{2}$/.test(code)?`<img src="https://pics.avs.io/64/64/${code}.png" alt="${H.esc(n)}" loading="lazy">`:'';
+    return `<span class="al" title="${H.esc(n)}">${img}${withName||!img?`<b>${H.esc(n)}</b>`:''}</span>`; },
   flag(cc){ return /^[A-Za-z]{2}$/.test(cc||'')?`<img class="flag" src="https://flagcdn.com/w40/${cc.toLowerCase()}.png" alt="${cc}" loading="lazy">`:''; },
 };
 
@@ -137,7 +138,7 @@ const AIRLINES={FR:'Ryanair',RK:'Ryanair UK',AL:'Malta Air (Ryanair)',RR:'Buzz (
   W6:'Wizz Air',PC:'Pegasus',XQ:'SunExpress',TK:'Turkish Airlines',EW:'Eurowings',LH:'Lufthansa',U2:'easyJet',DE:'Condor',VY:'Vueling',
   VF:'AJet',GQ:'Sky Express',CA:'Air China',W4:'Wizz Air Malta',EI:'Aer Lingus',SK:'SAS',AZ:'ITA Airways',LO:'LOT',OU:'Croatia Airlines',JU:'Air Serbia',FZ:'flydubai',QR:'Qatar Airways',EK:'Emirates',KK:'AtlasGlobal',X3:'TUIfly',BY:'TUI',V7:'Volotea',EN:'Air Dolomiti','4U':'Germanwings',OS:'Austrian',LX:'SWISS',KL:'KLM',AF:'Air France',BA:'British Airways',IB:'Iberia',A3:'Aegean',TP:'TAP Portugal',
   EY:'Etihad Airways',UX:'Air Europa',SN:'Brussels Airlines',BT:'airBaltic',FB:'Bulgaria Air',RO:'TAROM',SU:'Aeroflot',MS:'EgyptAir',AT:'Royal Air Maroc',ET:'Ethiopian Airlines',SV:'Saudia',G9:'Air Arabia',J2:'Azerbaijan Airlines',PS:'UIA',H4:'HiSky',D8:'Norwegian',DY:'Norwegian',BJ:'Nouvelair',TU:'Tunisair',OR:'TUI',
-  XC:'Corendon',AC:'Air Canada',AY:'Finnair',AA:'American Airlines',KM:'KM Malta Airlines','4Y':'Discover Airlines',ZQ:'German Airways',W9:'Wizz Air UK',MW:'Malta Air',A4:'Azimuth'};
+  XC:'Corendon',AC:'Air Canada',AY:'Finnair',AA:'American Airlines',KM:'KM Malta Airlines','4Y':'Discover Airlines',ZQ:'German Airways',VL:'Lufthansa City Airlines',W9:'Wizz Air UK',MW:'Malta Air',A4:'Azimuth'};
 
 /* ---------- airport database + search ---------- */
 const AP = (()=>{
@@ -878,6 +879,44 @@ MULTI.route = async function(o,progress=()=>{}){
   res.sort((x,y)=>x.total-y.total);
   if(!res.length) return {itineraries:[],checked:{},note:`No direct flight from the last stop ${anyEnd?'on to another city':'to '+H.cityOf(end)} fits these dates${o.nights&&o.nights.some(Boolean)?'. Try other nights for a city, or leave them empty':''}.`};
   return {itineraries:res,checked:{routes:parts.length}};
+};
+
+/* ---------- all airlines, live: Google Flights "Explore" (SerpApi) through the local server ----------
+   One search gives the cheapest flight to every destination from one airport (Pegasus, AJet, easyJet, Lufthansa…).
+   Each costs one SerpApi search (the server keeps the answer for an hour), so only the home airport and the biggest one nearby are asked. */
+const EXPLORE = {
+  _ok:null,
+  async available(){
+    if(this._ok!==null) return this._ok;
+    try{ const r=await NET.json('/tp/health',{},5000); this._ok=!!(r.ok&&r.data&&r.data.explore); }catch(e){ this._ok=false; }
+    return this._ok;
+  },
+  /* the airports to ask: the home airport, and with "nearby" the closest large one (Nürnberg → Munich) */
+  origins(from,nearby){ const big=nearby?AP.near(from,250,10).find(a=>a.size==='l'):null; return [from,...(big?[big.code]:[])]; },
+  /* Google's airline name(s) → one code for the logo ("Lufthansa and Air Dolomiti" → LH); not in the list: the first name itself */
+  _names:null,
+  code(name,code){
+    if(/^[A-Z0-9]{2}$/.test(code||'')) return code;
+    if(!this._names){ this._names=new Map(); Object.entries(AIRLINES).forEach(([c,n])=>{ const k=n.toLowerCase(); if(!this._names.has(k)) this._names.set(k,c); }); }
+    const first=String(name||'').split(/,\s*(?:and\s+)?|\s+and\s+/)[0].trim();
+    return this._names.get(first.toLowerCase())||first;
+  },
+  /* server row → the same shape as RYANAIR results */
+  norm(x,origin,cur,at){
+    const a=AP.byCode(x.dest);
+    return {src:'google',origin,dest:x.dest,destCity:a?(a.city||a.name):x.city,country:a?a.country:x.country,
+      outDep:x.dep,outArr:null,inDep:x.ret||null,pp:x.price,cur,airline:this.code(x.airline,x.code),alName:x.airline,
+      stops:x.stops||0,link:x.link||null,at};
+  },
+  async deals({from,dep,ret,month,dur,currency,cabin,direct,signal}){
+    const p={from,currency:currency||'EUR'};
+    if(dep){ p.dep=dep; if(ret) p.ret=ret; } else { p.month=month; p.dur=dur; }
+    if(cabin&&cabin!=='economy') p.cabin=cabin;
+    if(direct) p.direct='1';
+    const r=await NET.json('/flights/explore?'+new URLSearchParams(p),{signal},40000), j=r.data||{};
+    if(!r.ok||!j.ok) throw new Error(j.error||('Google Explore '+r.status));
+    return (j.deals||[]).map(x=>this.norm(x,from,j.currency||p.currency,j.at));
+  },
 };
 
 /* ---------- all airlines: Travelpayouts (Aviasales Data API) through the local server ----------

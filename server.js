@@ -48,7 +48,7 @@ const out = (status, obj) => ({ status, body: typeof obj === 'string' ? obj : JS
    (NUE→VLC 22 Dec 2026, €66 seen 6 days earlier). Heybe shows live prices only, so this source is off. */
 const TP_ENABLED = false;
 async function tpGet(apiPath, search){                                    // apiPath without the "/tp" prefix
-  if (apiPath === '/health') return out(200, { ok: true, token: TP_ENABLED && !!token(), hotels: !!serpKey(), freeHotels: true });
+  if (apiPath === '/health') return out(200, { ok: true, token: TP_ENABLED && !!token(), hotels: !!serpKey(), explore: !!serpKey(), freeHotels: true });
   if (!ALLOWED.includes(apiPath)) return out(404, { error: 'not allowed' });
   if (!TP_ENABLED) return out(410, { error: 'Cached Travelpayouts fares are turned off: Heybe shows live prices only.' });
   const tk = token();
@@ -290,6 +290,57 @@ async function flightLive(q){                                            // q: U
   } catch (e) { return out(502, { error: 'SerpApi unreachable: ' + e.message }); }
 }
 
+/* every destination's cheapest flight from one airport, all airlines, live from Google Flights "Explore" (SerpApi): one search for the whole map.
+   Exact dates (dep, ret) or a month of short trips (month 1–12, dur 1 = weekend, 2 = one week, 3 = two weeks). Prices are for one adult. */
+const exploreCache = new Map();
+const EXPLORE_RESERVE = 30;                                               // searches kept back each month for hotels and the "Live price" button
+let usageCache = null;
+async function serpLeft(){                                                // searches left this month, asked at most every 5 minutes
+  if (usageCache && Date.now() - usageCache.t < 5 * 60 * 1000) return usageCache.left;
+  let left = null;
+  try { const j = JSON.parse((await serpUsage()).body); if (j.ok && j.left != null) left = j.left; } catch (e) {}
+  usageCache = { t: Date.now(), left };
+  return left;
+}
+async function flightExplore(q){                                          // q: URLSearchParams with from, dep + ret? or month + dur, currency, cabin?, direct?
+  const from = (q.get('from') || '').toUpperCase(), dep = q.get('dep') || '', ret = q.get('ret') || '';
+  const month = +q.get('month') || 0, dur = +q.get('dur') || 0;
+  const isDate = v => /^\d{4}-\d{2}-\d{2}$/.test(v), isAp = v => /^[A-Z]{3}$/.test(v);
+  const datesOk = dep ? isDate(dep) && (!ret || (isDate(ret) && ret >= dep)) : month >= 1 && month <= 12 && dur >= 1 && dur <= 3;
+  if (!isAp(from) || !datesOk) return out(400, { error: 'from (airport code) and dep, or month (1–12) and dur (1–3), are required; ret must be after dep' });
+  const key = serpKey();
+  if (!key) return out(503, { error: 'No SerpApi key. Put it in serpapi.key next to server.js.' });
+  const cur = (q.get('currency') || 'EUR').toUpperCase().slice(0, 3);
+  const p = new URLSearchParams({ engine: 'google_travel_explore', departure_id: from, currency: cur, hl: 'en', gl: 'de', adults: '1' });
+  if (dep) { p.set('type', ret ? '1' : '2'); p.set('outbound_date', dep); if (ret) p.set('return_date', ret); }
+  else { p.set('month', String(month)); p.set('travel_duration', String(dur)); }
+  const cabin = { premium_economy: '2', business: '3', first: '4' }[q.get('cabin')];
+  if (cabin) p.set('travel_class', cabin);
+  if (q.get('direct') === '1') p.set('stops', '1');
+  const ck = p.toString(), hit = exploreCache.get(ck);
+  if (hit && Date.now() - hit.t < 3600 * 1000) return out(200, hit.body);
+  const left = await serpLeft();
+  if (left != null && left < EXPLORE_RESERVE) return out(429, { error: `Only ${left} SerpApi searches left this month: they are kept for hotels and the Live price button.` });
+  p.set('api_key', key);
+  try {
+    const r = await fetch('https://serpapi.com/search.json?' + p, { signal: AbortSignal.timeout(30000) });
+    const j = await r.json();
+    if (!r.ok || j.error) return out(r.ok ? 502 : r.status, { error: j.error || ('SerpApi ' + r.status) });
+    if (usageCache && usageCache.left != null) usageCache.left--;
+    const seen = new Set();
+    const deals = (j.destinations || []).map(d => ({
+      dest: String((d.destination_airport || {}).code || ''), city: d.name || '', country: d.country || '',
+      dep: d.start_date || '', ret: d.end_date || null, price: +d.flight_price || 0,
+      airline: d.airline || '', code: /^[A-Z0-9]{2}$/.test(d.airline_code || '') ? d.airline_code : null,
+      stops: +d.number_of_stops || 0, duration: d.flight_duration || null, link: d.link || null,
+    })).filter(d => isAp(d.dest) && d.price > 0 && isDate(d.dep))
+      .sort((a, b) => a.price - b.price).filter(d => !seen.has(d.dest) && seen.add(d.dest));   // one per airport: the cheapest
+    const body = JSON.stringify({ ok: true, currency: cur, at: Date.now(), deals });
+    exploreCache.set(ck, { t: Date.now(), body });
+    return out(200, body);
+  } catch (e) { return out(502, { error: 'SerpApi unreachable: ' + e.message }); }
+}
+
 /* how much of the monthly SerpApi quota is left (the account page itself is free) */
 async function serpUsage(){
   const key = serpKey();
@@ -334,7 +385,7 @@ function openBrowser(){
   exec(cmd, () => {});
 }
 
-module.exports = { corsOrigin, tpGet, hotelSearch, hotelFree, hotelCountry, countryCities, cityGeo, flightLive, serpUsage, resolveFile, TYPES };
+module.exports = { corsOrigin, tpGet, hotelSearch, hotelFree, hotelCountry, countryCities, cityGeo, flightLive, flightExplore, serpUsage, resolveFile, TYPES };
 if (require.main !== module) return;                                      // required as a library: don't start the server
 
 const reply = (res, p, req) => p.then(r => send(res, r.status, r.body, null, corsOrigin(req.headers.origin)));
@@ -348,6 +399,7 @@ const server = http.createServer((req, res) => {
   if (url.pathname === '/hotels/country') return reply(res, hotelCountry(url.searchParams), req);
   if (url.pathname === '/geo/city') return reply(res, cityGeo(url.searchParams), req);
   if (url.pathname === '/flights/live') return reply(res, flightLive(url.searchParams), req);
+  if (url.pathname === '/flights/explore') return reply(res, flightExplore(url.searchParams), req);
   if (url.pathname === '/serpapi/usage') return reply(res, serpUsage(), req);
   serveFile(req, res, url);
 });

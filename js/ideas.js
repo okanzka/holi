@@ -1,5 +1,5 @@
 /* ============ Heybe — Travel ideas: the 6 best round trips in the next 30 days ============
-   Ryanair (live) + all airlines (Travelpayouts, when the local server has a token).
+   Ryanair (live) + all airlines live from Google Flights Explore (weekend trips, when the local server has a SerpApi key).
    Cheapest first, but one place per country first, so the list is varied (e.g. Morocco, Lebanon, Spain). */
 const IDEAS = {
   KEY:'ideas.from', DAYS:30, MIN_N:2, MAX_N:7, COUNT:6,
@@ -27,14 +27,22 @@ const IDEAS = {
     for(const d of sorted){ if(out.length>=n) break; if(!out.includes(d)&&out.filter(x=>x.cc===d.cc).length<2) out.push(d); }
     return out.sort((x,y)=>x.pp-y.pp);
   },
+  /* Google's weekend trips in the month the window mostly covers, kept only when they fall inside the window */
+  async google(fromCode,w,cur,signal){
+    if(!await EXPLORE.available()) return [];
+    const mid=H.add(H.parse(w.outFrom),Math.floor(this.DAYS/2));
+    const list=await EXPLORE.deals({from:fromCode,month:mid.getMonth()+1,dur:1,currency:cur,signal});
+    return list.filter(x=>x.inDep&&x.outDep>=w.outFrom&&x.outDep<=w.outTo&&x.inDep<=w.inTo);
+  },
   async find(fromCode,signal){
     const w=this.window(), cur=H.trip().currency||'EUR', q={from:fromCode,...w,minN:this.MIN_N,maxN:this.MAX_N,currency:cur,signal};
-    const [ry,tp]=await Promise.all([
+    const [ry,tp,g]=await Promise.all([
       RYANAIR.roundTrips(q).then(r=>r.map(x=>({...x,src:'ryanair',airline:'FR'}))).catch(()=>null),
-      TP.available().then(ok=>ok?TP.roundTrips(q):[]).catch(()=>null) ]);
+      TP.available().then(ok=>ok?TP.roundTrips(q):[]).catch(()=>null),
+      this.google(fromCode,w,cur,signal).catch(()=>null) ]);
     NET.check(signal);
-    if(ry===null&&tp===null) throw new Error('Could not load prices');
-    return this.pick([...(ry||[]),...(tp||[])],fromCode);
+    if(ry===null&&tp===null&&g===null) throw new Error('Could not load prices');
+    return this.pick([...(ry||[]),...(tp||[]),...(g||[])],fromCode);
   },
   /* a city photo from Wikipedia (empty when there is none) */
   _img:new Map(),

@@ -38,7 +38,7 @@ const opts=(dep,ret,to)=>({from:T.from,to:to||T.to,dep,ret,adults:T.adults,child
    ===================================================================== */
 async function loadAnywhere(){
   const r=range();
-  const key=JSON.stringify([T.from,T.to,T.tripType,r,T.minNights,T.currency,T.nearby,T.direct]);
+  const key=JSON.stringify([T.from,T.to,T.tripType,r,T.minNights,T.currency,T.nearby,T.direct,T.cabin]);
   if(any.key===key) return;
   any={key,deals:[],loading:true,error:null,origins:[]}; renderAnywhere();
   const signal=NET.begin('any');               // a newer search cancels this one
@@ -58,6 +58,13 @@ async function loadAnywhere(){
       ? RYANAIR.roundTrips({from:o,to:toAirport,...r,minN:T.minNights||1,maxN:60,currency:T.currency,signal})
       : RYANAIR.oneWays({from:o,to:toAirport,outFrom:r.outFrom,outTo:r.outTo,currency:T.currency,signal}))}); }
     catch(e){ res.push({ok:false}); } } }));
+  // every airline, live: Google Flights Explore for your exact dates (local server only; one search per airport, so not from a whole country)
+  if(!fromAny&&!fromCountry&&await EXPLORE.available()){
+    const rt=T.tripType==='rt';
+    await pool(EXPLORE.origins(T.from,T.nearby),2,async o=>{ res.push({ok:true,g:true,v:await EXPLORE.deals({from:o,dep:T.start,ret:rt?T.end:null,
+      currency:T.currency,cabin:T.cabin,direct:!!T.direct,signal})}); },signal);
+    QUOTA.refresh();
+  }
   // every other airline (Travelpayouts, cached prices) when the local server is running
   if(await TP.available()){
     const rt=T.tripType==='rt', p={...r,minN:T.minNights||1,maxN:60,currency:T.currency,direct:!!T.direct,signal};
@@ -172,7 +179,7 @@ function renderAnywhere(){
       ${altLine(d)}
       ${budgetOn()?stayLine(d):`<div class="meta">≈ ${H.money(d.total,d.cur)} for ${pax()} traveller${pax()>1?'s':''}</div>`}
       <div class="actions">
-        <a class="btn primary sm" target="_blank" rel="noopener" href="${H.esc(dealBook(d))}">Book${d.src==='tp'?'':' on Ryanair'} ↗</a>
+        <a class="btn primary sm" target="_blank" rel="noopener" href="${H.esc(dealBook(d))}">Book${!d.src||d.src==='ryanair'?' on Ryanair':''} ↗</a>
         <button class="btn ghost sm" data-route="${d.dest}" data-origin="${d.origin}">📅 All dates</button>
         <button class="btn ghost sm" data-hotel="${d.key}">🏨 Stays</button>${dealShare(d)}</div></div>`).join('');
   renderDealList();
@@ -188,7 +195,9 @@ const fareOf=v=>H.pickFare(v,{noRyanair,sel:any.alSel});   // one-route view: th
 const alChanged=()=>{ if(T.tripType==='legs'){ renderLegs(); loadLegs().catch(quiet); } else if(T.tripType==='meet'){ renderMeet(); loadMeet().catch(quiet); } else if(isMulti(T.tripType)){ renderMulti(); loadMulti().catch(quiet); }   /* "Without Ryanair" searches again without Ryanair */ else if(H.isDealMode(T)) renderAnywhere(); else { renderRoute(); renderCal(); } };
 const shown=()=>noRyanair?any.deals.map(d=>H.isRyanair(d)?d.alt:d).filter(Boolean):any.deals;
 /* airline logo(s): both when the way back is a different airline (two one-way tickets) */
-const alLogos=d=>H.alLogo(alOf(d),true)+(d.inAirline&&d.inAirline!==alOf(d)?' + '+H.alLogo(d.inAirline,true):'');
+const alLogos=d=>H.alLogo(alOf(d),true)+(d.inAirline&&d.inAirline!==alOf(d)?' + '+H.alLogo(d.inAirline,true):'')+alMore(d);
+/* Google names every airline of a trip ("Lufthansa and Air Dolomiti"): the ones after the first */
+const alMore=d=>{ const n=String(d.alName||'').split(/,\s*(?:and\s+)?|\s+and\s+/).slice(1).filter(Boolean); return n.length?` <span class="fn">+ ${H.esc(n.join(', '))}</span>`:''; };
 const AL_ALWAYS=['IB','UX'];                        // always in the Airlines menu (Iberia, Air Europa), even with no fare yet
 const alOk=d=>!any.alSel||!any.alSel.size||any.alSel.has(alOf(d));
 /* "Airlines" multi-select next to the visa filter: All / Without Ryanair, or tick the airlines you want.
@@ -224,19 +233,23 @@ function renderAlChips(list){
     if(!c) any.alSel=new Set(); else { any.alSel=any.alSel||new Set(); any.alSel.has(c)?any.alSel.delete(c):any.alSel.add(c); }
     renderAnywhere(); });
 }
-const dealBook=d=>d.src==='tp'?(d.link||FLIGHT_SITES[0].url({from:d.origin,to:d.dest,dep:d.dep,ret:d.ret,adults:T.adults,children:T.children,cabin:T.cabin}))
+const dealBook=d=>d.src==='tp'||d.src==='google'?(d.link||FLIGHT_SITES[0].url({from:d.origin,to:d.dest,dep:d.dep,ret:d.ret,adults:T.adults,children:T.children,cabin:T.cabin}))
   :RYANAIR.bookUrl({from:d.origin,to:d.dest,dep:d.dep,ret:d.ret,adults:T.adults,children:T.children});
 const dealShare=d=>SHARE.btn(SHARE.flight({from:d.origin,to:d.dest,dep:d.dep,ret:d.ret,pp:d.pp,cur:d.cur,url:dealBook(d)}));
 const stopTag=d=>{ const n=Math.max(d.stops||0,d.rstops||0);
   return (n?`<span class="stop-tag">${n} stop${n>1?'s':''}</span>`:'<span class="stop-tag direct">direct</span>')+
-    (d.src==='tp'?'<span class="fn" title="Recent price found on Aviasales; the final price may differ"> · recent price</span>':'<span class="fn"> · live</span>')+
+    srcTag(d)+
     (d.mixed?'<span class="fn" title="Out and back are two separate one-way tickets: book each leg on its own"> · 2 one-way tickets</span>':''); };
+
+const srcTag=d=>d.src==='tp'?'<span class="fn" title="Recent price found on Aviasales; the final price may differ"> · recent price</span>'
+  :d.src==='google'?`<span class="fn" title="Live price on Google Flights${d.at?', checked at '+new Date(d.at).toTimeString().slice(0,5):''}, for these exact dates"> · live · Google</span>`
+  :'<span class="fn"> · live</span>';
 
 /* the cheapest other airline when the best fare is Ryanair: "or Pegasus €80 · 1 stop · 12 Dec → 22 Dec" */
 const altLine=d=>{ const a=d.alt; if(!a) return '';
   const n=Math.max(a.stops||0,a.rstops||0), dates=a.dep!==d.dep||a.ret!==d.ret?` · ${H.short(H.parse(a.dep))}${a.ret?' → '+H.short(H.parse(a.ret)):''}`:'';
   return `<div class="s alt-fare">or <a target="_blank" rel="noopener" href="${H.esc(dealBook(a))}">${H.alLogo(H.alOf(a),true)} <b>${H.money(a.pp,a.cur)}</b></a>`+
-    ` · ${n?n+' stop'+(n>1?'s':''):'direct'}${dates} <span class="fn">· recent price</span></div>`; };
+    ` · ${n?n+' stop'+(n>1?'s':''):'direct'}${dates}${srcTag(a)}</div>`; };
 
 function renderDealList(){
   const q=AP.norm($('#qDest').value.trim()), max=parseFloat($('#qMax').value), sort=$('#qSort').value;
@@ -1042,7 +1055,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       :'⚠️ <b>Showing Ryanair only.</b> You opened this page as a file. To see <b>every airline</b> (Pegasus, Wizz Air, SunExpress, THY…), close this tab and double-click <b><code>start.bat</code></b> in the site folder. The site then opens at <code>http://localhost:8080</code>.';
     $('#srcNote').innerHTML=ok
       ?'✈️ <b>All airlines</b>: Ryanair prices are <b>live</b>; other airlines (Pegasus, Wizz Air, SunExpress, THY, Lufthansa and more) come from <b>recent Aviasales searches</b> and can change. Always check the final price on the booking site.'
-      :served?'✈️ <b>Live prices only.</b> Ryanair fares here are live. For <b>every other airline</b>, open a date and press <b>🔴 Live price · all airlines</b> (Google Flights, right now). Always check the final price on the booking site.'
+      :served?'✈️ <b>Live prices only.</b> Ryanair fares are live for every day around your dates. <b>Every other airline</b> (Pegasus, AJet, easyJet, Lufthansa…) comes live from Google Flights for your exact dates when you search Anywhere or a country; for one route, open a date and press <b>🔴 Live price · all airlines</b>. Always check the final price on the booking site.'
       :online?'ℹ️ <b>Ryanair only</b> in the online version. Every airline shows on the computer running <code>start.bat</code> (<code>http://localhost:8080</code>). Always check the final price on the booking site.'
       :'⚠️ <b>Only Ryanair right now.</b> To add every airline, close this tab and double-click <code>start.bat</code> in the site folder. It opens the site at <code>http://localhost:8080</code>.';
     $('#calSrc').innerHTML=ok?'<span class="live-tag" style="background:var(--b-bg);color:var(--b-fg)">All airlines</span>':H.alLogo('FR',true);
