@@ -1035,15 +1035,14 @@ document.addEventListener('DOMContentLoaded',()=>{
   renderAlMs([]);                                   // the Airlines menu shows before the first search too
   f.direct.addEventListener('change',submit);
   TP.available().then(ok=>{ document.body.classList.toggle('tp-on',ok);
-    $('#tpBanner').classList.toggle('hidden',ok);
     // where the page runs decides the advice: the online copy (Streamlit, srcdoc = "about:") can never reach start.bat
-    const online=location.protocol==='about:';
-    if(!ok) $('#tpBanner').innerHTML=/^https?:$/.test(location.protocol)
-      ?'⚠️ <b>Showing Ryanair only.</b> The local server is running but has no Travelpayouts key. Put your key in <code>travelpayouts.key</code> in the site folder and restart <code>start.bat</code>.'
-      :online?'ℹ️ <b>Online version: Ryanair prices only.</b> Other airlines (Pegasus, Wizz Air, SunExpress, THY…) need the local server, so they show only on the computer running <code>start.bat</code>, at <code>http://localhost:8080</code>.'
+    const online=location.protocol==='about:', served=/^https?:$/.test(location.protocol);
+    $('#tpBanner').classList.toggle('hidden',ok||served);  // on the local server Ryanair-only is the plan: cached fares are off on purpose
+    if(!ok&&!served) $('#tpBanner').innerHTML=online?'ℹ️ <b>Online version: Ryanair prices only.</b> Other airlines (Pegasus, Wizz Air, SunExpress, THY…) need the local server, so they show only on the computer running <code>start.bat</code>, at <code>http://localhost:8080</code>.'
       :'⚠️ <b>Showing Ryanair only.</b> You opened this page as a file. To see <b>every airline</b> (Pegasus, Wizz Air, SunExpress, THY…), close this tab and double-click <b><code>start.bat</code></b> in the site folder. The site then opens at <code>http://localhost:8080</code>.';
     $('#srcNote').innerHTML=ok
       ?'✈️ <b>All airlines</b>: Ryanair prices are <b>live</b>; other airlines (Pegasus, Wizz Air, SunExpress, THY, Lufthansa and more) come from <b>recent Aviasales searches</b> and can change. Always check the final price on the booking site.'
+      :served?'✈️ <b>Live prices only.</b> Ryanair fares here are live. For <b>every other airline</b>, open a date and press <b>🔴 Live price · all airlines</b> (Google Flights, right now). Always check the final price on the booking site.'
       :online?'ℹ️ <b>Ryanair only</b> in the online version. Every airline shows on the computer running <code>start.bat</code> (<code>http://localhost:8080</code>). Always check the final price on the booking site.'
       :'⚠️ <b>Only Ryanair right now.</b> To add every airline, close this tab and double-click <code>start.bat</code> in the site folder. It opens the site at <code>http://localhost:8080</code>.';
     $('#calSrc').innerHTML=ok?'<span class="live-tag" style="background:var(--b-bg);color:var(--b-fg)">All airlines</span>':H.alLogo('FR',true);

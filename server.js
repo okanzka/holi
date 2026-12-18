@@ -44,9 +44,13 @@ function send(res, status, body, type, origin){
 /* the request handlers return {status, body} so mcp/holi-mcp.js can reuse them without HTTP */
 const out = (status, obj) => ({ status, body: typeof obj === 'string' ? obj : JSON.stringify(obj) });
 
+/* Travelpayouts fares are other people's searches, often days old: a "deal" can be long sold out
+   (NUE→VLC 22 Dec 2026, €66 seen 6 days earlier). Heybe shows live prices only, so this source is off. */
+const TP_ENABLED = false;
 async function tpGet(apiPath, search){                                    // apiPath without the "/tp" prefix
-  if (apiPath === '/health') return out(200, { ok: true, token: !!token(), hotels: !!serpKey(), freeHotels: true });
+  if (apiPath === '/health') return out(200, { ok: true, token: TP_ENABLED && !!token(), hotels: !!serpKey(), freeHotels: true });
   if (!ALLOWED.includes(apiPath)) return out(404, { error: 'not allowed' });
+  if (!TP_ENABLED) return out(410, { error: 'Cached Travelpayouts fares are turned off: Heybe shows live prices only.' });
   const tk = token();
   if (!tk) return out(503, { error: 'No Travelpayouts token. Put it in travelpayouts.key next to server.js.' });
   const target = 'https://api.travelpayouts.com' + apiPath + (search || '');
@@ -356,7 +360,7 @@ server.on('error', e => {
 });
 server.listen(PORT, process.env.HOST || '127.0.0.1', () => {
   console.log(`\n  🌴 Heybe is running:  ${SITE}\n`);
-  console.log(token() ? '  ✅ Travelpayouts token found: all airlines enabled' : '  ⚠️  No token found in travelpayouts.key: only Ryanair prices will show');
+  console.log('  ✈️  Ryanair prices are live; every other airline: "Live price · all airlines" (Google Flights)' + (serpKey() ? '' : ' needs serpapi.key'));
   console.log('\n  Keep this window open while you use the site. Press Ctrl+C to stop.\n');
   openBrowser();   // open only once the server is ready
 });
