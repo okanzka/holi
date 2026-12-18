@@ -359,9 +359,28 @@ def share_menu(browser, base):
         # like the home server (http, no clipboard API): the old copy command must do it
         page.evaluate('''() => { Object.defineProperty(navigator, 'clipboard', {value: undefined, configurable: true}); window.__c = '';
             document.addEventListener('copy', () => { window.__c = document.activeElement.value; }); }''')
-        pop.locator('button').click()
+        pop.get_by_text('Copy').click()
         page.wait_for_timeout(150)
         check(f'share menu copies without https @ {w}', 'Hotel Sol' in page.evaluate('window.__c') and 'Copied' in page.locator('.toast').inner_text())
+        # the phone's own share sheet, where the browser has one
+        more = pop.get_by_text('More apps')
+        page.evaluate("Object.defineProperty(navigator, 'share', {value: undefined, configurable: true})")
+        b.click()
+        check(f'share menu: no "More apps" without a share sheet @ {w}', more.count() == 0)
+        b.click()
+        page.evaluate('''() => { window.__s = null; Object.defineProperty(navigator, 'share', {configurable: true,
+            value: d => { window.__s = d.text; return Promise.resolve(); }}); }''')
+        b.click()
+        more.click()
+        page.wait_for_timeout(150)
+        check(f'share menu opens the share sheet with the plan @ {w}', 'Hotel Sol' in (page.evaluate('window.__s') or '') and pop.count() == 0)
+        # when the sheet fails: copy instead
+        page.evaluate('''() => { window.__c = ''; Object.defineProperty(navigator, 'share', {configurable: true,
+            value: () => Promise.reject(new DOMException('no', 'NotAllowedError'))}); }''')
+        b.click()
+        more.click()
+        page.wait_for_timeout(150)
+        check(f'share sheet not allowed: copies instead @ {w}', 'Hotel Sol' in page.evaluate('window.__c') and 'Copied' in page.locator('.toast').last.inner_text())
         check(f'no script errors while sharing @ {w}', not page.errors, page.errors[:2])
         ctx.close()
 

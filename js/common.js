@@ -415,7 +415,7 @@ function openAll(sites,o){
 
 /* ---------- 🔗 Share: a ready message (Turkish) for WhatsApp or the clipboard ----------
    It carries the booking links, not a link to this site: on the home server that address opens only at home.
-   The phone's own share sheet needs https, so there is a small menu instead. */
+   A small menu: WhatsApp, Copy, and the phone's own share sheet where the browser has one (it needs https). */
 const SHARE={
   CITY:{Nuremberg:'Nürnberg',Munich:'Münih',Cologne:'Köln',Vienna:'Viyana',Zurich:'Zürih',Geneva:'Cenevre',London:'Londra',Lisbon:'Lizbon',Copenhagen:'Kopenhag',
     Brussels:'Brüksel',Rome:'Roma',Milan:'Milano',Venice:'Venedik',Florence:'Floransa',Naples:'Napoli',Turin:'Torino',Athens:'Atina',Thessaloniki:'Selanik',
@@ -470,13 +470,18 @@ const SHARE={
   /* drawn on the body, above every card and the menu bar; under the button, or over it when there is no room below */
   open(b){
     const text=b.dataset.share, p=document.createElement('div'); p.className='share-pop';
-    p.innerHTML=`<a href="${H.esc(this.wa(text))}" target="_blank" rel="noopener">💬 WhatsApp</a><button type="button">📋 Copy</button>`;
+    const sheet=typeof navigator.share==='function'&&self===top;   // Streamlit's frame does not allow the sheet
+    p.innerHTML=`<a href="${H.esc(this.wa(text))}" target="_blank" rel="noopener">💬 WhatsApp</a><button type="button">📋 Copy</button>`+
+      (sheet?'<button type="button">📤 More apps</button>':'');
     document.body.appendChild(p); this._pop=p; this._by=b; b.setAttribute('aria-expanded','true');
     const r=b.getBoundingClientRect(), w=p.offsetWidth, h=p.offsetHeight, vw=document.documentElement.clientWidth;
     p.style.left=Math.max(8,Math.min(r.right-w,vw-w-8))+scrollX+'px';
     p.style.top=(r.bottom+6+h>innerHeight-8&&r.top-6-h>8?r.top-6-h:r.bottom+6)+scrollY+'px';
     p.querySelector('a').onclick=()=>setTimeout(()=>this.close());
-    p.querySelector('button').onclick=async()=>{ const ok=await this.copy(text); this.close(); if(b.isConnected) b.focus(); H.toast(ok?'Copied. Paste it anywhere 📋':'Could not copy. Use WhatsApp instead'); };
+    const copy=async()=>{ const ok=await this.copy(text); this.close(); if(b.isConnected) b.focus(); H.toast(ok?'Copied. Paste it anywhere 📋':'Could not copy. Use WhatsApp instead'); };
+    const [cp,more]=p.querySelectorAll('button'); cp.onclick=copy;
+    // when the sheet fails, copy instead; a cancelled sheet does nothing
+    if(more) more.onclick=()=>{ this.close(); navigator.share({text}).catch(e=>{ if(e.name!=='AbortError') copy(); }); };
     p.querySelector('a').focus({preventScroll:true});
   },
 };
