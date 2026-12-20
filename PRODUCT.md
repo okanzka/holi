@@ -7,7 +7,7 @@
 web
 
 ## Users
-Today: the owner and people close to them, living in Germany (default home airport Nürnberg), holding Turkish passports, planning short holidays on a budget with flexible dates. Later the site may open to the public, so every surface must make sense to a first-time visitor who does not know the owner's habits.
+Today: the owner and people close to them, living in Germany (default home airport Nürnberg), holding Turkish passports, planning short holidays on a budget with flexible dates. Since Dec 2026 the site is also reachable through a public link, so every surface must make sense to a first-time visitor who does not know the owner's habits.
 
 ## Product Purpose
 Heybe ("saddlebag") packs a whole holiday plan into one place: pick a week, say how flexible you are, find the cheapest flights (including "Anywhere"), add stays city by city, and see the real total. Success = the visitor leaves with a concrete, bookable trip and its total cost, then books on the airline or hotel site.
@@ -16,25 +16,28 @@ Heybe ("saddlebag") packs a whole holiday plan into one place: pick a week, say 
 Three things together that neighbouring tools do not combine:
 - Flexible dates (± up to 4 days) and "Anywhere" on either side of the route, with a per-day fare calendar.
 - Visa awareness for Turkish passport holders (visa-free, Schengen visa OK, e-visa, on arrival, required).
-- Flight + stay total: multi-city and "? → last stop → home" routes, a stay planner per city, one total.
+- Flight + stay total: multi-city and "? → last stop → home" routes, a stay planner per city, buses and trains added to one trip cost.
 
 Heybe is not a booking site: it compares and links out to booking sites with dates filled in.
 
 ## Operating Context
-- Pages: Home (trip form, shared across pages), Flights (search, best deals, every destination, fare calendar, detail with booking links), Hotels (stay dates, 7 hotel sites, shortlist, stay planner).
-- Runs locally via `node server.js` at http://localhost:8080; can also open as a file (Ryanair prices only).
-- Price sources: Ryanair public fare finder (live), Travelpayouts/Aviasales (recent, all airlines), Google Flights/Hotels via SerpApi (optional key).
-- Used on desktop and iPhone.
+- Pages: Flights = home (trip form shared across pages; tabs Round trip, One way, Multi-city, ? → last stop → home/B, Build a route, Meet up, My flights; best deals, every destination, fare calendar, date grid, detail with booking links and the Live price button), Buses (FlixBus), Trains (Transitous timetables, FlixTrain prices, DB links), Hotels (stay dates, live places on a map, country compare, 7 hotel sites, shortlist, trip cost), Stay planner (from 🏨 on any flight), Things to do, Travel ideas, Calendar (Bavaria + Türkiye holidays, own plans), How to use.
+- Runs via `node server.js` at http://localhost:8080, on the owner's home server (public link), or inside a Streamlit wrapper; can also open as a file. Without the server (file, Streamlit): Ryanair prices only.
+- Price sources, live only: Ryanair public fare finder; Google Flights and Google Flights Explore via SerpApi (all airlines; 250 searches a month, Explore stops below 30 left); Google Hotels via SerpApi and Xotelo (free); FlixBus/FlixTrain. Travelpayouts/Aviasales is turned off since Dec 2026 (stale, sold-out fares).
+- Used on desktop and iPhone (Safari and the Streamlit app); installable as a home-screen app (PWA).
 
 ## Capabilities and Constraints
-- Plain static HTML/CSS/vanilla JS, no build step, no npm dependencies; Node ≥ 18 server for API proxying. JS reads class names and DOM ids, so markup contracts must be preserved.
+- Plain static HTML/CSS/vanilla JS, no build step, no npm dependencies; Node ≥ 18 server for API proxying (keys never reach the browser). JS reads class names and DOM ids, so markup contracts must be preserved.
+- Everything the visitor types stays in localStorage; no accounts. The visit counter stores only a random cookie code, no names or IPs.
+- Share messages (WhatsApp, copy, share sheet) are in Turkish.
 - Prices are indicative; final price must be confirmed on the booking site. Visa list is as of Dec 2026 and must be checked with the embassy.
 
 ## Brand Commitments
 - Name: "heybe" (lowercase wordmark). Interface language: English (search accepts English, Turkish, German).
+- Logo: a red backpack (inline SVG `.logo-mark` in every page's nav, same mark in `icons/`). Header: one of twelve seasonal photos per visit.
 
 ## Evidence on Hand
-Real data: live fares, 4,000+ airports, airline logos, country flags, visa list. No testimonials, user counts, press or partner claims exist; do not invent them.
+Real data: live fares, 4,000+ airports, airline logos, country flags, visa list, weather and sea temperature (Open-Meteo), public holidays, sights (Wikidata/OpenStreetMap). No testimonials, user counts, press or partner claims exist; do not invent them.
 
 ## Product Principles
 1. The total trip, not the cheapest single ticket: always lead toward a bookable plan with a total.

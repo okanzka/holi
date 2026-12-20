@@ -1,28 +1,46 @@
 # 🌴 Heybe: holiday planner
 
-A personal trip planner with a holiday look. Pick a week, say how flexible you are, and it finds the cheapest flights, then helps you with hotels.
+A personal trip planner with a holiday look. Pick a week, say how flexible you are, and it finds the cheapest flights, then helps you with buses, trains, hotels, sights and days off. The in-app guide is **🧭 How to use** (`help.html`).
 
 ## What it does
 
-- **Flights**
-  - Round trip, one way, or **Anywhere**, on either side (e.g. Nürnberg → anywhere, or anywhere → Nürnberg).
+- **✈️ Flights** (home page, `index.html`)
+  - Round trip, one way, or **🌍 Anywhere**, on either side (e.g. Nürnberg → anywhere, or anywhere → Nürnberg).
   - Cities, whole countries and 4,000+ airports, with search in English, Turkish or German.
-  - **Fare calendar** (Pegasus-style): the lowest fare per day around your chosen date, in a week or month view.
-  - **Multi-city** (home → A → B → home) and **? → last stop → home** routes, built from direct flights.
+  - **Fare calendar** (Pegasus-style): the lowest fare per day around your chosen date, in a week or month view, plus a date grid of departure/return pairs.
+  - **Multi-city** (home → A → B → home), **? → last stop → home** and **? → last stop → B** routes, built from direct flights.
+  - **🗺️ Build a route**: your own stops in order (or any order), each a city, a country or Anywhere, with its own nights.
+  - **👥 Meet up**: two people from two cities find a place both reach by direct flight, with what each city pays.
+  - **✈️ My flights**: the direct flights you choose, in order; gaps are covered by train or bus.
   - **Visa filter** for Turkish passport holders (visa-free, Schengen visa, e-visa, on arrival…), list as of Dec 2026.
-  - Airline logos, an airline filter and a "direct flights only" option.
-- **Hotels:** shifted stay dates, 7 hotel sites with your dates filled in, and a shortlist with price per night.
-- **Stay planner:** press 🏨 on any flight option. You go city by city with 12 or more hostel and hotel suggestions with real prices (Google Hotels via SerpApi, plus a free source that needs no key: Booking.com, Agoda, Trip.com and other rates through Xotelo), pick one per city, and get the total cost of stays + flights.
+  - **Weather** on your dates (forecast, or the typical weather of the last 3 years) and 🌊 sea temperature for beach places.
+  - Airline logos, an airline filter, "direct flights only", nearby airports, and a **trip budget** (flight + stay as one total).
+  - **🔗 Share**: a ready Turkish message for WhatsApp, copy, or the phone's share sheet.
+  - Each Flights tab keeps its own search.
+- **🚌 Buses:** live FlixBus prices, one way or round trip, cheapest day strip, Anywhere from your city.
+- **🚆 Trains:** timetables and changes across Europe (Transitous), live FlixTrain prices, *Check price* opens Deutsche Bahn with everything filled in.
+- **🏨 Hotels:** shifted stay dates, live places with prices on a map, a country search that compares its cities, 7 hotel sites with your dates filled in, a shortlist, and the **🧾 trip cost** (stays + flights + buses and trains you added + anything else).
+- **Stay planner:** press 🏨 on any flight option. You go city by city with 12 or more hostel and hotel suggestions with real prices (Google Hotels via SerpApi, plus a free source that needs no key: Booking.com, Agoda, Trip.com and other rates through Xotelo) on a list and a map, pick one per city, get the total of stays + flights, and book everything one by one or at once.
+- **🎟️ Things to do:** the top 10 sights of every city in your trip (Wikidata, with OpenStreetMap as a fallback), with Wikipedia and Google Maps links.
+- **✨ Travel ideas:** the 6 best round trips (2–7 nights) from your airport in the next 30 days, one country each.
+- **📅 Calendar:** public holidays in Bavaria and Türkiye (full days off only, Bayram dates through 2030) and your own plans and days off.
+- Light and dark mode, and it installs on a phone's home screen (PWA).
+
+Everything you type stays in your browser (localStorage). There are no accounts.
 
 ## Prices
 
-| Source | Airlines | Freshness |
+| Source | What | Freshness |
 |---|---|---|
-| Ryanair public fare finder | Ryanair group | live |
+| Ryanair public fare finder | Ryanair group, every day around your dates | live |
 | Google Flights Explore via [SerpApi](https://serpapi.com/google-travel-explore-api) | all airlines (Pegasus, AJet, easyJet, Lufthansa, Air France…), Anywhere searches and Travel ideas: one search per airport (home + the closest big one) | live, kept 1 hour |
 | Google Flights via SerpApi | all airlines for one route and date, the 🔴 Live price button | live, kept 1 hour |
+| Google Hotels via SerpApi, Xotelo (free) | stays in the Hotels page and the stay planner | live |
+| FlixBus, FlixTrain | buses and trains | live |
 
-Travelpayouts (Aviasales) is turned off: its fares were often days old and already sold out. Google searches stop when fewer than 30 SerpApi searches are left in the month, so hotels and the Live price button keep working.
+Travelpayouts (Aviasales) is turned off: its fares were often days old and already sold out. Google searches stop when fewer than 30 SerpApi searches are left in the month, so hotels and the Live price button keep working. The badge at the top right shows the searches used this month.
+
+Other free services, no key needed: Open-Meteo (weather, sea temperature), Transitous (train times), Wikidata and OpenStreetMap (sights, city centres), MapLibre with OpenFreeMap (maps).
 
 Always confirm the final price on the booking site. Visa rules change often too, so check with the embassy before you travel.
 
@@ -32,16 +50,56 @@ You need [Node.js](https://nodejs.org) 18 or newer. There are no packages to ins
 
 1. *(Optional, for all airlines and hotel suggestions with prices)* Get a free [SerpApi](https://serpapi.com/manage-api-key) key (250 searches a month) and put it in `serpapi.key`. This file is git-ignored and never sent to the browser.
 2. *(Hotels without a key)* Without it, the stay planner still shows suggestions from the free source (fewer places, and it takes 10–20 seconds per city).
-3. Double-click **`start.bat`** (Windows), or run `node server.js`.
+3. Double-click **`start.bat`** (Windows), or run `npm start` / `node server.js`.
 4. The site opens at **http://localhost:8080**.
 
 You can also open `index.html` directly as a file. That works, but only with Ryanair prices.
 
+**Server settings** (environment variables): `PORT` (default 8080), `HOST` (default 127.0.0.1; use 0.0.0.0 to serve your network), `NO_OPEN=1` (don't open a browser), `SERPAPI_KEY` (instead of `serpapi.key`), `VISITS_DIR` (where the visit counter writes).
+
+**Share it from your PC:** `start-public.bat` starts the server and a Cloudflare quick tunnel (`winget install --id Cloudflare.cloudflared -e` once). It prints a `https://….trycloudflare.com` address that changes every time.
+
+**Run it on a home server:** clone the repo, copy `serpapi.key`, and run `node server.js` with `HOST=0.0.0.0 NO_OPEN=1` as a service (e.g. a systemd user unit). Update with `git pull` and a restart.
+
+**Streamlit:** `streamlit run streamlit_app.py` (needs `pip install -r requirements.txt`) shows the pages inside one Streamlit app. There is no server there, so only Ryanair prices work. A new page must be added to `PAGES` in `streamlit_app.py`.
+
 **How many people visited?** Run `node stats.js` on the computer that serves the site (last 7 days; `node stats.js 30` for 30). It counts people, page views and devices with a random code in a cookie. No names or IP addresses are stored, and days older than 90 are deleted.
+
+## Use it from an AI assistant (MCP)
+
+`mcp/holi-mcp.js` is an MCP server (stdio, no packages) with Heybe's tools: `search_airports`, `find_deals`, `route_calendar`, `find_multi_city`, `get_my_trip` and `make_links`. Add it to Claude Code with:
+
+```
+claude mcp add holi -- node <path>/mcp/holi-mcp.js
+```
+
+It reads the same keys as `server.js`. Optional: `HOLI_CURRENCY` (default EUR), `HOLI_ADULTS` (default 1).
+
+## Tests
+
+- `npm test`: unit tests (`node --test`, no packages). On a machine without npm: `node --test tests/*.test.js`.
+- `npm run test:browser`: browser checks for every page on desktop, tablet and phone (Playwright for Python: `pip install playwright` and `python -m playwright install chromium` once). Add `-- --live` for real searches (slower, needs internet).
+
+## Project layout
+
+| Path | What |
+|---|---|
+| `*.html` | one file per page: `index.html` (Flights), `bus`, `train`, `hotels`, `things`, `ideas`, `calendar`, `help` |
+| `css/style.css` | all styles, light and dark |
+| `js/common.js` | shared helpers: airports search, price sources (Ryanair, Google Flights, FlixBus, Transitous), multi-city, trip cost, share, quota badge |
+| `js/<page>.js` | the code for each page; `stays.js` stay planner, `budget.js` Anywhere trip budget, `visa.js`, `weather.js`, `hero.js` header photos |
+| `js/airports.js`, `data/db-stations.json` | airports and Deutsche Bahn station numbers |
+| `server.js` | static files + API proxy (SerpApi, Xotelo, OpenStreetMap), keys stay here |
+| `stats.js`, `visits/` | visit counter and its log (git-ignored) |
+| `mcp/`, `js/assistant-tools.js` | MCP server and its tools |
+| `streamlit_app.py` | Streamlit wrapper |
+| `tests/` | unit tests; `tests/browser/run.py` browser checks |
+| `icons/` | app icons and the PWA manifest |
+| `background-image/` | header photos |
 
 ## Photos
 
-Each visit shows one of twelve header photos (`js/hero.js`), free to use under the Pexels and Unsplash licences:
+Each visit shows one of twelve header photos (`js/hero.js`), three per season, free to use under the Pexels and Unsplash licences:
 
 - Winter: [snowy forest](https://www.pexels.com/photo/aerial-photography-of-snow-covered-trees-1438761/), [forest hut](https://unsplash.com/photos/M7OXn7bnY4s), [gondolas](https://unsplash.com/photos/wtBsFPbOmKk)
 - Spring: [tulip field](https://unsplash.com/photos/hPvjPxqjowo), [cherry tree](https://www.pexels.com/photo/pink-cherry-tree-blooming-on-the-edge-of-a-mountain-road-18189541/), [Cappadocia balloons](https://unsplash.com/photos/HqwxB80Mzjw)

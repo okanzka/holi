@@ -60,13 +60,15 @@
   <section class="card">
     <h2><span class="ico">✈️</span>2. Find a flight</h2>
     <ol class="howto">
-      <li><b>Check the prices</b><p>“Top picks” and “Best deals” show live Ryanair fares plus recent fares from other airlines (Pegasus, Wizz Air, AJet, Lufthansa…). “Check every airline too” opens sites that search every airline live.</p></li>
+      <li><b>Check the prices</b><p>“Top picks” and “Best deals” show only live prices: Ryanair for every day around your dates, and every other airline (Pegasus, AJet, easyJet, Lufthansa…) from Google Flights for your exact dates when you search 🌍 Anywhere or a country. Each price says where it comes from (<i>live</i> or <i>live · Google</i>), and <i>or Pegasus €80</i> under a Ryanair fare shows the cheapest other airline. <i>Compare ↗</i> opens Google Flights for that trip; “Check every airline too” opens more sites that search every airline.</p></li>
+      <li><b>🔴 Live price for one route</b><p>Open a date pair and press <i>🔴 Live price · all airlines</i>: Google Flights checks every airline for those exact dates right now. Each press uses 1 search from the monthly quota.</p></li>
       <li><b>See the weather and the sea</b><p>Each deal shows the weather on your dates: a forecast for the next two weeks, or the typical weather (<i>~</i>) of the last 3 years for later trips. Beach places also show 🌊 the sea temperature.</p></li>
       <li><b>Share it</b><p>🔗 on a flight, a multi-city trip or your finished stay plan makes a short message in Turkish with the dates, price and booking links. Send it on WhatsApp, copy it, or pick <i>More apps</i> for your phone's own share menu (on the https address, not inside the Streamlit app).</p></li>
       <li><b>Use the fare calendar and date grid</b><p>The calendar shows the lowest fare per day in a week or month view. In the date grid each square is a departure/return pair; green is cheaper. Click a square to open that exact date pair.</p></li>
       <li><b>Open the booking sites</b><p>One click opens every booking site with your route and dates already filled in. Compare and book where it's cheapest.</p></li>
       <li><b>Save the fares you see</b><p>Write each price into “Fares you've saved”. Heybe ranks them so you can see your best real option.</p></li>
-      <li><b>Plan the stays with 🏨</b><p>Press 🏨 on any flight option. You go city by city with hostel and hotel suggestions with real prices, pick one per city, and get the total for stays + flights.</p></li>
+      <li><b>Plan the stays with 🏨</b><p>Press 🏨 on any flight option. You go city by city with hostel and hotel suggestions with real prices, on a list and a map with the distance to the centre. Pick one per city and get the total for stays + flights.</p></li>
+      <li><b>Book the whole trip</b><p>Under the stay plan, every flight and stay has its own <i>Book ↗</i> link with your dates filled in. Book one by one and tick <i>Mark booked</i>, or press <i>Book all at once</i> (allow pop-ups: it opens one tab per booking).</p></li>
     </ol>
   </section>
 
@@ -105,6 +107,7 @@
       <li><b>Not sure which city? Type a country</b><p>Type a country, e.g. <i>Spain</i>, and you see its cities side by side, cheapest typical night first, with the lowest price too. 🏆 marks the cheapest; press <i>See stays</i> to get the places in that city.</p></li>
       <li><b>Pick a stay option</b><p>Each square is a check-in/check-out pair. Fewer weekend nights usually means a lower price.</p></li>
       <li><b>Book a live place</b><p>Places with live prices for your dates have a <i>Book on …</i> button: it opens the site with the cheapest price for that place, with your dates filled in. Press ♡ to keep it in your shortlist.</p></li>
+      <li><b>See them on the map</b><p>The places with prices also show on a map, hotels and hostels in their own colour. Zoom with the mouse wheel or two fingers.</p></li>
       <li><b>Compare 7 hotel sites and keep a shortlist</b><p>Open all sites at once, then save the hotels you like with their price and rating. Sort by cheapest, best value or highest rated.</p></li>
       <li><b>🧾 See the whole trip cost</b><p>The total adds your stays, flights and the buses and trains you added. Add anything else too, like an airport transfer, or remove a line with ✕.</p></li>
     </ol>
@@ -121,7 +124,7 @@
   <section class="card">
     <h2><span class="ico">✨</span>8. Travel ideas</h2>
     <ol class="howto">
-      <li><b>Open it, get 6 deals</b><p>✨ Ideas finds the 6 best round trips (2–7 nights) from Nürnberg in the next 30 days, cheapest first and one country each, so you see a mix like Morocco, Lebanon and Spain.</p></li>
+      <li><b>Open it, get 6 deals</b><p>✨ Ideas finds the 6 best round trips (2–7 nights) from Nürnberg in the next 30 days, cheapest first and one country each, so you see a mix like Morocco, Lebanon and Spain. Ryanair is live for every day; other airlines come live from Google Flights for weekend trips.</p></li>
       <li><b>Fly from somewhere else</b><p>Type another airport under <i>Flying from</i>; it is remembered. Tap <i>See flights</i> to open that trip on Flights.</p></li>
     </ol>
   </section>
@@ -139,8 +142,9 @@
     <h2><span class="ico">💡</span>Good to know</h2>
     <div class="tips">
       <div class="tip"><span class="e">💾</span><b>Saved on this device</b><p>Your trip, fares and shortlist stay in this browser. Nothing is sent to an account.</p></div>
-      <div class="tip"><span class="e">🔁</span><b>Prices change</b><p>Live prices (Ryanair, FlixBus) are a guide. Always check the final price on the booking site before you pay.</p></div>
-      <div class="tip"><span class="e">📊</span><b>Search quota</b><p>At the top right. On Flights and Hotels it shows the live Google searches used this month, like "Used: 12 from 250/Month". Buses, Trains and Things to do only use free services, so it says "Unlimited".</p></div>
+      <div class="tip"><span class="e">🔁</span><b>Prices change</b><p>Heybe shows live prices only (Ryanair, Google Flights, hotel sites, FlixBus), never old saved fares. They are still a guide: always check the final price on the booking site before you pay.</p></div>
+      <div class="tip"><span class="e">📊</span><b>Search quota</b><p>At the top right. On Flights and Hotels it shows the live Google searches used this month, like "Used: 12 from 250/Month". Anywhere searches stop using them when fewer than 30 are left, so hotels and the Live price button keep working. Buses, Trains and Things to do only use free services, so it says "Unlimited".</p></div>
+      <div class="tip"><span class="e">🟡</span><b>Only Ryanair?</b><p>Other airlines and hotel prices need Heybe's server. Opened as a file or inside the Streamlit app, you see live Ryanair fares only; open the site's web address instead.</p></div>
       <div class="tip"><span class="e">🗓️</span><b>Mid-week is cheaper</b><p>Tuesday and Wednesday flights are often the cheapest. Try them in the date grid.</p></div>
       <div class="tip"><span class="e">🏷️</span><b>Start over anytime</b><p>Go back to Flights and change your trip. Every page updates to match.</p></div>
       <div class="tip"><span class="e">📱</span><b>On your phone</b><p>The menu shows icons: ✈️ Flights, 🚌 Buses, 🚆 Trains, 🏨 Hotels, 🎟️ Things to do, ✨ Ideas, 📅 Calendar, 🧭 this guide. The sun/moon button switches dark mode. On iPhone, open the site in Safari and use Share → Add to Home Screen to get it as an app.</p></div>
