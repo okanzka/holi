@@ -34,7 +34,7 @@ test('Google Hotels: the card photo, up to 8 big photos and the details of each 
   assert.deepStrictEqual(h.prices, [{ source: 'Booking.com', night: 80 }, { source: 'Expedia', night: 85 }, { source: 'Agoda', night: 90 }, { source: 'Trip.com', night: 95 }]);
   assert.deepStrictEqual(h.nearby, [{ name: 'Roma Termini', how: 'Walking 5 min' }, { name: 'Fiumicino Airport', how: 'Taxi 35 min' }, { name: 'Colosseum', how: '' }]);
   assert.equal(h.amenities.length, 12);
-  assert.equal(h.source, 'Expedia');                                                   // unchanged: the first site Google names
+  assert.equal(h.source, 'Booking.com');                                               // the site of the price shown, not the first one Google names
   delete process.env.SERPAPI_KEY;
 });
 

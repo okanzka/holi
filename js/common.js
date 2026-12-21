@@ -386,9 +386,10 @@ function kayakish(base,o){
   return `${base}/${o.from}-${o.to}/${o.dep}${o.ret?'/'+o.ret:''}${cab}/${pax}?sort=price_a`;
 }
 
+/* o.named: o.city is one place's name, so no sorting by price (cheaper other places would come first) */
 const HOTEL_SITES = [
   { name:'Booking.com', color:'#003580', ab:'B', url(o){
-      let u=`https://www.booking.com/searchresults.html?ss=${encodeURIComponent(o.city)}&checkin=${o.ci}&checkout=${o.co}&group_adults=${o.adults}&group_children=${o.children}&no_rooms=${o.rooms}&order=price`;
+      let u=`https://www.booking.com/searchresults.html?ss=${encodeURIComponent(o.city)}&checkin=${o.ci}&checkout=${o.co}&group_adults=${o.adults}&group_children=${o.children}&no_rooms=${o.rooms}${o.named?'':'&order=price'}`;
       if(o.stars) u+=`&nflt=${encodeURIComponent(o.stars.split(',').map(s=>'class='+s).join(';'))}`;
       return u; } },
   { name:'Google Hotels', color:'#34a853', ab:'G', url(o){
@@ -396,12 +397,12 @@ const HOTEL_SITES = [
   { name:'Airbnb', color:'#ff385c', ab:'A', url(o){
       return `https://www.airbnb.com/s/${encodeURIComponent(o.city)}/homes?checkin=${o.ci}&checkout=${o.co}&adults=${o.adults}&children=${o.children}`; } },
   { name:'Hotels.com', color:'#d32f2f', ab:'H', url(o){
-      return `https://www.hotels.com/Hotel-Search?destination=${encodeURIComponent(o.city)}&startDate=${o.ci}&endDate=${o.co}&adults=${o.adults}&rooms=${o.rooms}&sort=PRICE_LOW_TO_HIGH`; } },
+      return `https://www.hotels.com/Hotel-Search?destination=${encodeURIComponent(o.city)}&startDate=${o.ci}&endDate=${o.co}&adults=${o.adults}&rooms=${o.rooms}${o.named?'':'&sort=PRICE_LOW_TO_HIGH'}`; } },
   { name:'Expedia', color:'#191e3b', ab:'E', url(o){
-      return `https://www.expedia.com/Hotel-Search?destination=${encodeURIComponent(o.city)}&startDate=${o.ci}&endDate=${o.co}&adults=${o.adults}&rooms=${o.rooms}&sort=PRICE_LOW_TO_HIGH`; } },
+      return `https://www.expedia.com/Hotel-Search?destination=${encodeURIComponent(o.city)}&startDate=${o.ci}&endDate=${o.co}&adults=${o.adults}&rooms=${o.rooms}${o.named?'':'&sort=PRICE_LOW_TO_HIGH'}`; } },
   { name:'Agoda', color:'#5c2d91', ab:'Ag', url(o){
       const los=H.diff(H.parse(o.ci),H.parse(o.co));
-      return `https://www.agoda.com/search?textToSearch=${encodeURIComponent(o.city)}&checkIn=${o.ci}&los=${los}&rooms=${o.rooms}&adults=${o.adults}&children=${o.children}&sort=priceLowToHigh`; } },
+      return `https://www.agoda.com/search?textToSearch=${encodeURIComponent(o.city)}&checkIn=${o.ci}&los=${los}&rooms=${o.rooms}&adults=${o.adults}&children=${o.children}${o.named?'':'&sort=priceLowToHigh'}`; } },
   { name:'Kayak Hotels', color:'#ff690f', ab:'K', url(o){
       return `https://www.kayak.com/hotels/${encodeURIComponent(o.city)}/${o.ci}/${o.co}/${o.adults}adults${o.rooms>1?'/'+o.rooms+'rooms':''}?sort=price_a`; } },
 ];

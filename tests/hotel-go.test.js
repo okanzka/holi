@@ -23,8 +23,8 @@ test('a Google place: Book goes to the server, which finds its cheapest offer; t
     { token: TOKEN, q: 'Hotel Olga, Prague', ci: '2027-01-15', co: '2027-01-17', adults: '2', fb: PAGE });
   // more adults and other dates are in the page link too
   assert.match(STAYS.gHotel(TOKEN, { ci: '2027-02-03', co: '2027-02-07', adults: 3 }), /\?ts=CAESDgoCCAMKAggDCgIIAxAAGhgSFhISCgcI6w8QAhgDEgcI6w8QAhgHGAQ$/);
-  // a Booking.com page still wins, and a place with no token is as before
-  assert.equal(STAYS.book({ name: 'W', token: TOKEN, link: 'https://www.booking.com/hotel/cz/w.html' }, o).site, 'Booking.com');
+  // a Booking.com page wins when the price is Booking.com's; a place with no token is as before
+  assert.equal(STAYS.book({ name: 'W', token: TOKEN, source: 'Booking.com', link: 'https://www.booking.com/hotel/cz/w.html' }, o).site, 'Booking.com');
   assert.equal(STAYS.book({ name: 'W', token: 'bad token!' }, o).label, 'Compare on Google Hotels');
 });
 

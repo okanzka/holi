@@ -84,18 +84,19 @@ async function hotelSearch(q){                                           // q: U
     const j = await r.json();
     if (!r.ok || j.error) return out(r.ok ? 502 : r.status, { error: j.error || ('SerpApi ' + r.status) });
     // pass on only what the page needs (and never the key): a small photo for the card, big ones and details for the place window
-    const props = (j.properties || []).map(h => { const img = h.images || [];
+    const props = (j.properties || []).map(h => { const img = h.images || [], night = h.rate_per_night && h.rate_per_night.extracted_lowest;
+      const prices = (h.prices || []).map(x => ({ source: x.source, night: x.rate_per_night && x.rate_per_night.extracted_lowest }))
+        .filter(x => x.source && x.night > 0).sort((a, b) => a.night - b.night);
       return { name: h.name, type: h.type, link: h.link || null, description: h.description || '',
         token: /^[\w-]{8,300}$/.test(h.property_token || '') ? h.property_token : null,      // the place on Google Hotels: Book finds its offers
-        night: h.rate_per_night && h.rate_per_night.extracted_lowest, total: h.total_rate && h.total_rate.extracted_lowest,
+        night, total: h.total_rate && h.total_rate.extracted_lowest,
         rating: h.overall_rating || null, reviews: h.reviews || 0, stars: h.extracted_hotel_class || null,
         image: img[0] && (img[0].thumbnail || img[0].original_image) || null,
         photos: img.map(x => x && (x.original_image || x.thumbnail)).filter(Boolean).slice(0, 8),
         gps: h.gps_coordinates || null, amenities: (h.amenities || []).slice(0, 12),
-        source: h.prices && h.prices[0] && h.prices[0].source || null,
+        source: prices[0] && prices[0].night === night ? prices[0].source : null,   // the site of the price shown (Google's first-named site often was not)
         checkIn: h.check_in_time || null, checkOut: h.check_out_time || null, locationRating: h.location_rating || null,
-        prices: (h.prices || []).map(x => ({ source: x.source, night: x.rate_per_night && x.rate_per_night.extracted_lowest }))
-          .filter(x => x.source && x.night > 0).sort((a, b) => a.night - b.night).slice(0, 4),
+        prices: prices.slice(0, 4),
         nearby: (h.nearby_places || []).filter(n => n && n.name).slice(0, 3)
           .map(n => { const t = (n.transportations || [])[0]; return { name: n.name, how: t ? [t.type, t.duration].filter(Boolean).join(' ') : '' }; }) }; });
     const body = JSON.stringify({ ok: true, properties: props });
@@ -108,6 +109,7 @@ async function hotelSearch(q){                                           // q: U
    Xotelo lists the places there and gives each one's nightly rate on the booking sites. Cached for 6 hours. */
 const freeCache = new Map(), freePlace = new Map();
 const XO_CUR = ['USD', 'GBP', 'EUR', 'CAD', 'CHF', 'AUD', 'JPY', 'CNY', 'INR', 'THB', 'BRL', 'HKD', 'RUB', 'BZD'];
+const BOOKABLE = /^(booking|agoda|hotels|expedia)(\.com)?$/i;                // sites whose search Book opens (HOTEL_SITES in js/common.js)
 async function getJson(url, ms){
   const r = await fetch(url, { headers: { 'User-Agent': 'heybe-trip-planner/1.0' }, signal: AbortSignal.timeout(ms) });
   return r.json();
@@ -184,8 +186,11 @@ async function hotelFree(q){                                             // q: U
       let best = null; const rates = [];
       try {
         const r = await getJson(xo + 'rates?' + new URLSearchParams({ hotel_key: h.key, chk_in: ci, chk_out: co, currency: cur, adults }), 12000);
-        (r.result && r.result.rates || []).forEach(x => { const n = x.rate + (x.tax || 0); if (!(x.rate > 0)) return;
-          rates.push({ source: x.name, night: Math.round(n) }); if (!best || n < best.n) best = { n, name: x.name }; });
+        const all = (r.result && r.result.rates || []).filter(x => x.rate > 0).map(x => ({ n: x.rate + (x.tax || 0), name: x.name }));
+        all.forEach(x => rates.push({ source: x.name, night: Math.round(x.n) }));
+        // the price shown is the cheapest on a site Book can open (Prestigia, ZenHotels... have no search link): else the cheapest
+        const low = l => l.reduce((a, x) => !a || x.n < a.n ? x : a, null);
+        best = low(all.filter(x => BOOKABLE.test(String(x.name || '')))) || low(all);
       } catch (e) {}                                                      // no rate: the place is still listed, without a price
       const rs = h.review_summary || {};
       return { name: h.name, type: h.accommodation_type || 'Hotel', link: h.url || null, description: '',

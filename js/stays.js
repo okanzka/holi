@@ -65,13 +65,15 @@ const STAYS = {
     if(ok.length===res.length||list.length) H.save(ck,{t:Date.now(),list});
     return list;
   },
-  /* one list from several sources: the same place is kept once, with its cheapest price and whatever details either source has */
+  /* one list from several sources: the same place is kept once, with the cheaper source's price — and that source's site and way to book,
+     never another's (a Google €70 once showed as "cheapest on Booking.com", where it cost €85) — and whatever details either source has */
   merge(...lists){
-    const m=new Map(), key=p=>AP.norm(p.name).replace(/[^a-z0-9]/g,''), cost=p=>p.total||p.night||Infinity;
+    const m=new Map(), key=p=>AP.norm(p.name).replace(/[^a-z0-9]/g,''), PRICE=['night','total','source','prices','token'];
+    const cheaper=(a,b)=>a.total&&b.total?a.total<b.total:(a.night||Infinity)<(b.night||Infinity);   // the whole stay when both have it
     lists.flat().forEach(p=>{ const k=key(p), o=m.get(k);
       if(!o){ m.set(k,{...p}); return; }
-      const [win,lose]=cost(p)<cost(o)?[p,o]:[o,p], out={...win};
-      for(const f in lose) if(out[f]==null||out[f]==='') out[f]=lose[f];
+      const [win,lose]=cheaper(p,o)?[p,o]:[o,p], out={...win};
+      for(const f in lose) if(!PRICE.includes(f)&&(out[f]==null||out[f]==='')) out[f]=lose[f];
       m.set(k,out); });
     return [...m.values()];
   },
@@ -128,23 +130,24 @@ const STAYS = {
     }
     return list;
   },
-  /* -> {site,url,label,keep?}: where to book this place, with the dates filled in:
-     its own Booking.com page when Google gave one; else the site that gave the cheapest price, searched for the place;
-     else, for a Google place (token), the server's /hotels/go: straight to its cheapest offer on a booking site
+  /* -> {site,url,label,keep?}: where to book this place at the price shown, with the dates filled in:
+     its own Booking.com page when the price is Booking.com's (or nothing better is known);
+     else, for a Google place (token), the server's /hotels/go: straight to its cheapest offer, the price shown
      (keep: its Google Hotels page, the link to save, which works without this server);
+     else the site that gave the price, searched for the place by name (not sorted by price: cheaper other places came first);
      else (no source, or a site with no search link here) a Google Hotels search for the place.
      A guess on Booking.com could find nothing, or another place with a similar name. */
   book(p,o){
-    const place=[p.name,o.city].filter(Boolean).join(', ');
-    if(/^https:\/\/(www\.)?booking\.com\/hotel\//i.test(String(p.link||'')))
+    const place=[p.name,o.city].filter(Boolean).join(', '), token=/^[\w-]{8,300}$/.test(p.token||'');
+    const src=String(p.source||'').toLowerCase().replace(/\.com$|\s.*$/,'');
+    if(/^https:\/\/(www\.)?booking\.com\/hotel\//i.test(String(p.link||''))&&(src==='booking'||!token))
       return {site:'Booking.com',label:'Book on Booking.com',url:String(p.link).split(/[?#]/)[0]+'?'+new URLSearchParams({checkin:o.ci,checkout:o.co,
         group_adults:o.adults||1,group_children:o.children||0,no_rooms:o.rooms||1})};
-    const src=String(p.source||'').toLowerCase().replace(/\.com$|\s.*$/,'');
-    const s=HOTEL_SITES.find(x=>src&&x.name.toLowerCase().replace(/\.com$|\s.*$/,'')===src&&x.name!=='Google Hotels');
-    if(s) return {site:s.name,label:'Book on '+s.name,url:s.url({...o,city:place,stars:''})};
-    if(/^[\w-]{8,300}$/.test(p.token||'')){ const keep=this.gHotel(p.token,o);
+    if(token){ const keep=this.gHotel(p.token,o);
       return {site:'the cheapest site',label:'Book',keep,
         url:NET.SERVER+'/hotels/go?'+new URLSearchParams({token:p.token,q:place,ci:o.ci,co:o.co,adults:o.adults||1,fb:keep})}; }
+    const s=HOTEL_SITES.find(x=>src&&x.name.toLowerCase().replace(/\.com$|\s.*$/,'')===src&&x.name!=='Google Hotels');
+    if(s) return {site:s.name,label:'Book on '+s.name,url:s.url({...o,city:place,stars:'',named:true})};
     return {site:'Google Hotels',label:'Compare on Google Hotels',
       url:'https://www.google.com/travel/search?q='+encodeURIComponent(`${place} ${o.ci} to ${o.co} ${o.adults||1} adults`)};
   },
@@ -164,7 +167,7 @@ const STAYS = {
   /* hotels page: every kind of place, cheapest first; a max per night drops the priced places above it */
   live(props,nights,budget){
     const max=+budget||0;
-    return this.pick(props,'both',nights,24).filter(p=>!max||p.noPrice||(p.night||p.tot/nights)<=max);
+    return this.pick(props,'both',nights,24).filter(p=>!max||p.noPrice||p.tot/nights<=max);   // the price per night shown
   },
   /* a photo in the size it is shown (h -1: any height): TripAdvisor sends a 1 MB original unless asked for less;
      Google sizes its card photos, but its big ones come as =s10000 (up to 2.6 MB), so the window asks for its own width */
@@ -401,8 +404,8 @@ function drawSuggestions(grid,c,P,choose,list,full,ctr){
     let total=h.tot;
     if(h.noPrice){ const inp=grid.querySelector(`[data-p="${i}"]`); total=parseFloat(inp.value);
       if(!(total>=0)){ H.toast('Enter the total price you found first'); inp.focus(); return; } }
-    // where to book it later: the place's own site, else the same place Book opens (never a Booking.com name guess)
-    const bk=STAYS.book(h,bo), link=h.link&&!/booking\.com\/hotel\//i.test(h.link)?h.link:bk.keep||bk.url;
+    // where to book it later: the same place Book opens, at the price chosen (the place's own site or Tripadvisor page has neither)
+    const bk=STAYS.book(h,bo), link=bk.keep||bk.url;
     choose({name:h.name,total:Math.round(total),link,rating:h.rating,hostel:h.hostel,image:h.image}); });
 }
 

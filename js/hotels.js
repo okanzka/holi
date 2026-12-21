@@ -15,7 +15,7 @@ function initState(){
 const save=()=>H.save('hotel',S);
 const opts=(ci,co)=>({city:S.city,ci,co,adults:S.adults,children:S.children,rooms:S.rooms,stars:S.stars.join(',')});
 /* the saved link, or a Booking.com search for this place with its own dates */
-const bookUrl=h=>/^https?:\/\//i.test(h.link||'')?h.link:HOTEL_SITES[0].url({...opts(h.ci,h.co),city:[h.name,h.city].filter(Boolean).join(', '),stars:''});
+const bookUrl=h=>/^https?:\/\//i.test(h.link||'')?h.link:HOTEL_SITES[0].url({...opts(h.ci,h.co),city:[h.name,h.city].filter(Boolean).join(', '),stars:'',named:true});
 const weekendNights=(ci,n)=>{ let w=0; for(let i=0;i<n;i++){ const d=H.add(ci,i).getDay(); if(d===5||d===6) w++; } return w; };
 function tier(s){ return s<=45?'great':s<=52?'good':s<=60?'fair':'pricey'; }
 
