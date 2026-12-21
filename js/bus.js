@@ -112,7 +112,7 @@ async function searchAnywhere(go){
         <h3>${H.flag(f.c.country)} ${H.esc(f.c.name)}</h3><div class="meta">${H.esc(countryName(f.c.country))} · ${f.c.train&&!f.c.bus?'🚆 FlixTrain':f.c.train?'🚌 Bus · 🚆 FlixTrain':'🚌 Bus'} · ${hm(f.there.mins)}${f.there.transfers?` · ${f.there.transfers} change${f.there.transfers>1?'s':''}`:' · direct'}</div>
         <div class="price">${money(f.total,f.there.cur)}<span class="hint"> ${rt?'there and back':'one way'}</span></div>
         <div class="meta">${H.time(f.there.dep)} → ${H.time(f.there.arr)} on ${H.short(H.parse(s.date))}${f.back?` · back ${H.time(f.back.dep)} on ${H.short(H.parse(s.back))}`:''}</div>
-        <div class="actions"><button class="btn primary sm" type="button" data-go="${i}">See all rides</button><a class="btn ghost sm" target="_blank" rel="noopener" href="${H.esc(f.there.url)}">Book ↗</a></div></div>`).join('');
+        <div class="actions"><button class="btn primary sm" type="button" data-go="${i}">See all rides</button><a class="btn ghost sm" target="_blank" rel="noopener" href="${H.esc(rt?FLIX.bookUrl({from:s.from.id,to:f.c.id,date:s.date,back:s.back,adults:s.adults,currency:cur}):f.there.url)}">Book ↗</a></div></div>`).join('');
     box.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(found[+b.dataset.go].c));
   }catch(e){ if(anyKey===key) box.innerHTML='<div class="empty" style="grid-column:1/-1">Could not load places. Check your internet connection and try again.</div>'; }
 }
@@ -125,7 +125,7 @@ function show(){
 
 document.addEventListener('DOMContentLoaded',()=>{
   const T=H.trip(), qp=new URLSearchParams(location.search);
-  const s0=Object.assign({date:T.start,back:T.end,flex:1,adults:T.adults||1,trip:'ow'},S());
+  const s0=Object.assign({date:T.start,back:T.end,flex:1,adults:Math.min(9,(T.adults||1)+(T.children||0)),trip:'ow'},S());   // children ride on a seat too
   if(!s0.date||s0.date<today()) s0.date=H.fmt(H.add(new Date(),7));
   if(!s0.back||s0.back<=s0.date) s0.back=H.fmt(H.add(H.parse(s0.date),3));
   const finder=(q,sig)=>FLIX.cities(q,sig);

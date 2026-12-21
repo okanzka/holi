@@ -27,6 +27,32 @@ test('FlixBus rides: available ones only, cheapest first, with transfers and sta
   assert.match(r[0].url, /departureCity=A&arrivalCity=B&rideDate=12.12.2026&adult=2/);
 });
 
+/* Dec 2026 audit: shop.flixbus.com only sells in US dollars (Munich→Prague €25.88 opened as $29.98);
+   and with include_after_midnight_rides the next night's 01:15 bus was "the cheapest on 9 Jan" */
+test('FlixBus Book opens the shop of the price\'s currency, with the way back when there is one', () => {
+  const { FLIX } = load('airports.js', 'common.js');
+  const host = cur => new URL(FLIX.bookUrl({ from: 'A', to: 'B', date: '2027-01-08', adults: 1, currency: cur })).host;
+  assert.deepStrictEqual(['EUR', 'GBP', 'PLN', 'HUF', 'CZK', 'SEK', 'DKK', 'NOK', 'TRY', 'USD', undefined].map(host),
+    ['shop.global.flixbus.com', 'shop.flixbus.co.uk', 'shop.flixbus.pl', 'shop.flixbus.hu', 'shop.flixbus.cz', 'shop.flixbus.se',
+      'shop.flixbus.dk', 'shop.flixbus.no', 'shop.flixbus.com.tr', 'shop.flixbus.com', 'shop.global.flixbus.com']);
+  const u = new URL(FLIX.bookUrl({ from: 'A', to: 'B', date: '2027-01-08', back: '2027-01-12', adults: 2, currency: 'EUR' }));
+  assert.deepStrictEqual([u.searchParams.get('rideDate'), u.searchParams.get('backRideDate'), u.searchParams.get('adult')], ['08.01.2027', '12.01.2027', '2']);
+  const r = FLIX.parse(flixAnswer, { from: 'A', to: 'B', date: '2026-12-12', adults: 1, currency: 'GBP' });
+  assert.match(r[0].url, /^https:\/\/shop\.flixbus\.co\.uk\/search\?/);
+});
+
+test('FlixBus rides of one day only: a bus after midnight belongs to the next day', async () => {
+  const asked = [];
+  const fetch = async u => { asked.push(String(u)); return { ok: true, status: 200, json: async () => ({ stations: {}, trips: [{ results: {
+    late: { status: 'available', departure: { date: '2027-01-10T01:15:00+01:00' }, arrival: { date: '2027-01-10T09:00:00+01:00' }, price: { total: 22, total_with_platform_fee: 23.38 } },
+    day: { status: 'available', departure: { date: '2027-01-09T08:00:00+01:00' }, arrival: { date: '2027-01-09T15:00:00+01:00' }, price: { total: 24.49, total_with_platform_fee: 25.88 } },
+  } }] }) }; };
+  const { FLIX } = load('airports.js', 'common.js', { fetch });
+  const r = await FLIX.search({ from: 'A', to: 'B', date: '2027-01-09', adults: 1, currency: 'EUR' });
+  assert.deepStrictEqual(Array.from(r, x => x.price), [25.88]);
+  assert.ok(!asked[0].includes('include_after_midnight_rides'), asked[0]);
+});
+
 test('FlixBus: an empty or broken answer gives no rides', () => {
   const { FLIX } = load('airports.js', 'common.js');
   assert.strictEqual(FLIX.parse(null, {}).length, 0);

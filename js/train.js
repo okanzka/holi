@@ -78,7 +78,7 @@ async function loadAnywhere(go){
         <h3>${H.flag(r.country)} ${H.esc(r.name)}</h3><div class="meta">${H.esc(countryName(r.country))} · 🚆 from ${hm(r.mins)}</div>
         <div class="price">${money(r.min,r.cur)}<span class="hint"> usual lowest, one way</span></div>
         <div class="actions"><button class="btn primary sm" type="button" data-go="${i}">🕒 See trains</button>
-          <a class="btn ghost sm" target="_blank" rel="noopener" href="${H.esc(FLIX.bookUrl({from:c.id,to:r.id,date:s.date,adults:1}))}">Book FlixTrain ↗</a></div></div>`).join('');
+          <a class="btn ghost sm" target="_blank" rel="noopener" href="${H.esc(FLIX.bookUrl({from:c.id,to:r.id,date:s.date,adults:1,currency:H.trip().currency}))}">Book FlixTrain ↗</a></div></div>`).join('');
     box.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(reach[+b.dataset.go]));
   }catch(e){ if(anyKey===key) box.innerHTML='<div class="empty" style="grid-column:1/-1">Could not load places. Check your internet connection and try again.</div>'; }
 }

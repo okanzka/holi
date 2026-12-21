@@ -1188,10 +1188,10 @@ const FLIX = {
     const r=await NET.json(`${this.base}/search/autocomplete/cities?`+new URLSearchParams({q:q.trim(),lang:'en',country:'de',flixbus_cities_only:'false'}),{signal},10000);
     return (r.ok&&Array.isArray(r.data)?r.data:[]).slice(0,8).map(c=>({id:c.id,name:c.name,country:String(c.country||'').toUpperCase()}));
   },
-  /* one day's rides, cheapest first */
+  /* one day's rides, cheapest first (not the next night's: "after midnight rides" made a 01:15 bus the cheapest of the day before) */
   async search({from,to,date,adults,currency,signal}){
     const r=await NET.json(`${this.base}/search/service/v4/search?`+new URLSearchParams({from_city_id:from,to_city_id:to,departure_date:dmy(date),
-      products:JSON.stringify({adult:adults||1}),currency:currency||'EUR',locale:'en',search_by:'cities',include_after_midnight_rides:'1'}),{signal},15000);
+      products:JSON.stringify({adult:adults||1}),currency:currency||'EUR',locale:'en',search_by:'cities'}),{signal},15000);
     if(!r.ok) throw new Error('FlixBus '+r.status);
     return FLIX.parse(r.data,{from,to,date,adults,currency});
   },
@@ -1199,7 +1199,7 @@ const FLIX = {
   parse(d,q){
     const st=(d&&d.stations)||{};
     return ((d&&d.trips)||[]).flatMap(t=>Object.values(t.results||{}))
-      .filter(x=>x&&x.status==='available'&&x.price&&x.price.total!=null&&x.departure&&x.arrival)
+      .filter(x=>x&&x.status==='available'&&x.price&&x.price.total!=null&&x.departure&&x.arrival&&(!q.date||String(x.departure.date).slice(0,10)===q.date))
       .map(x=>({dep:x.departure.date,arr:x.arrival.date,mins:x.duration?(x.duration.hours||0)*60+(x.duration.minutes||0):0,
         price:x.price.total_with_platform_fee!=null?x.price.total_with_platform_fee:x.price.total,cur:q.currency||'EUR',transfers:Math.max(0,(x.legs||[]).length-1),seats:x.available?x.available.seats:null,
         modes:[...new Set((x.legs||[]).map(l=>l.means_of_transport).filter(Boolean))],
@@ -1218,7 +1218,12 @@ const FLIX = {
       return {id:c.uuid,name:c.name,country:c.country,min:p.min,avg:p.avg,cur:c.price[cur]?cur:'EUR',mins:Math.round(c.min_duration||0),
         train:(c.transportation_category||[]).includes('train'),bus:(c.transportation_category||[]).includes('bus')}; }).filter(c=>c.min!=null);
   },
-  bookUrl(q){ return 'https://shop.flixbus.com/search?'+new URLSearchParams({departureCity:q.from,arrivalCity:q.to,rideDate:dmy(q.date),adult:q.adults||1,_locale:'en'}); },
+  /* the shop that sells in each currency of the menu: shop.flixbus.com sells in US dollars only (a €25.88 ride opened as $29.98) */
+  SHOPS:{EUR:'shop.global.flixbus.com',GBP:'shop.flixbus.co.uk',PLN:'shop.flixbus.pl',HUF:'shop.flixbus.hu',CZK:'shop.flixbus.cz',
+    SEK:'shop.flixbus.se',DKK:'shop.flixbus.dk',NOK:'shop.flixbus.no',TRY:'shop.flixbus.com.tr',USD:'shop.flixbus.com'},
+  bookUrl(q){ const p={departureCity:q.from,arrivalCity:q.to,rideDate:dmy(q.date),adult:q.adults||1,_locale:'en'};
+    if(q.back) p.backRideDate=dmy(q.back);                                // round trip: both ways in one booking
+    return `https://${FLIX.SHOPS[q.currency]||FLIX.SHOPS.EUR}/search?`+new URLSearchParams(p); },
 };
 const TRANSIT = {
   base:'https://api.transitous.org/api/v1',
