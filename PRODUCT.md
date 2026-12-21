@@ -23,7 +23,7 @@ Heybe is not a booking site: it compares and links out to booking sites with dat
 ## Operating Context
 - Pages: Flights = home (trip form shared across pages; tabs Round trip, One way, Multi-city, ? → last stop → home/B, Build a route, Meet up, My flights; best deals, every destination, fare calendar, date grid, detail with booking links and the Live price button), Buses (FlixBus), Trains (Transitous timetables, FlixTrain prices, DB links), Hotels (stay dates, live places on a map, country compare, 7 hotel sites, shortlist, trip cost), Stay planner (from 🏨 on any flight), Things to do, Travel ideas, Calendar (Bavaria + Türkiye holidays, own plans), How to use.
 - Runs via `node server.js` at http://localhost:8080, on the owner's home server (public link), or inside a Streamlit wrapper; can also open as a file. Without the server (file, Streamlit): Ryanair prices only.
-- Price sources, live only: Ryanair public fare finder; Google Flights and Google Flights Explore via SerpApi (all airlines; 250 searches a month, Explore stops below 30 left); Google Hotels via SerpApi and Xotelo (free); FlixBus/FlixTrain. Travelpayouts/Aviasales is turned off since Dec 2026 (stale, sold-out fares).
+- Price sources, live only: Ryanair public fare finder; Google Flights and Google Flights Explore via SerpApi (all airlines; 250 searches a month, Explore stops below 30 left); Google Hotels via SerpApi (Book finds a place's cheapest offer: one search, stops below 10 left) and Xotelo (free); FlixBus/FlixTrain. Travelpayouts/Aviasales is turned off since Dec 2026 (stale, sold-out fares).
 - Used on desktop and iPhone (Safari and the Streamlit app); installable as a home-screen app (PWA).
 
 ## Capabilities and Constraints

@@ -86,6 +86,7 @@ async function hotelSearch(q){                                           // q: U
     // pass on only what the page needs (and never the key): a small photo for the card, big ones and details for the place window
     const props = (j.properties || []).map(h => { const img = h.images || [];
       return { name: h.name, type: h.type, link: h.link || null, description: h.description || '',
+        token: /^[\w-]{8,300}$/.test(h.property_token || '') ? h.property_token : null,      // the place on Google Hotels: Book finds its offers
         night: h.rate_per_night && h.rate_per_night.extracted_lowest, total: h.total_rate && h.total_rate.extracted_lowest,
         rating: h.overall_rating || null, reviews: h.reviews || 0, stars: h.extracted_hotel_class || null,
         image: img[0] && (img[0].thumbnail || img[0].original_image) || null,
@@ -350,6 +351,41 @@ async function flightExplore(q){                                          // q: 
   } catch (e) { return out(502, { error: 'SerpApi unreachable: ' + e.message }); }
 }
 
+/* Book for a Google Hotels place: a redirect to its cheapest offer on a booking site, with the dates
+   (SerpApi place details: one search, cached 1 hour). fb is the place's own Google Hotels page with the dates, made by the page:
+   used when there is no key, few searches are left, or no offer has a link. */
+const goCache = new Map();
+const BOOK_RESERVE = 10;                                                  // searches kept back each month for the hotel lists
+const GOOGLE_PLACE = /^https:\/\/www\.google\.com\/travel\/hotels\/entity\/[\w-]+(\/prices)?(\?[\w.~%=&-]*)?$/;
+const go = location => ({ status: 302, body: '', location });
+async function hotelGo(q){                                                // q: URLSearchParams with token, q, ci, co, adults, fb
+  const token = q.get('token') || '', ci = q.get('ci') || '', co = q.get('co') || '';
+  const fb = GOOGLE_PLACE.test(q.get('fb') || '') ? q.get('fb') : 'https://www.google.com/travel/hotels';
+  const isDate = v => /^\d{4}-\d{2}-\d{2}$/.test(v);
+  const key = serpKey();
+  if (!key || !/^[\w-]{8,300}$/.test(token) || !isDate(ci) || !isDate(co) || co <= ci) return go(fb);
+  const p = new URLSearchParams({ engine: 'google_hotels', q: (q.get('q') || 'hotel').slice(0, 120), property_token: token,
+    check_in_date: ci, check_out_date: co, adults: String(Math.min(9, +q.get('adults') || 2)), currency: 'EUR', gl: 'de', hl: 'en' });
+  const ck = p.toString(), hit = goCache.get(ck);
+  if (hit && Date.now() - hit.t < 3600 * 1000) return go(hit.url);
+  const left = await serpLeft();
+  if (left != null && left < BOOK_RESERVE) return go(fb);
+  p.set('api_key', key);
+  try {
+    const r = await fetch('https://serpapi.com/search.json?' + p, { signal: AbortSignal.timeout(20000) });
+    const j = await r.json();
+    if (!r.ok || j.error) return go(fb);
+    if (usageCache && usageCache.left != null) usageCache.left--;
+    const night = x => +((x.rate_per_night || {}).extracted_lowest) || 0;
+    const best = list => (list || []).filter(x => x && /^https:\/\/[!-~]+$/.test(x.link || '') && night(x) > 0)       // a header-safe link only
+      .sort((a, b) => night(a) - night(b))[0];
+    const o = best(j.prices) || best(j.featured_prices);                  // featured ones are ads: only when no other site has a link
+    const url = o ? o.link : fb;
+    goCache.set(ck, { t: Date.now(), url });
+    return go(url);
+  } catch (e) { return go(fb); }
+}
+
 /* how much of the monthly SerpApi quota is left (the account page itself is free) */
 async function serpUsage(){
   const key = serpKey();
@@ -394,16 +430,18 @@ function openBrowser(){
   exec(cmd, () => {});
 }
 
-module.exports = { corsOrigin, tpGet, hotelSearch, hotelFree, hotelCountry, countryCities, cityGeo, flightLive, flightExplore, serpUsage, resolveFile, TYPES };
+module.exports = { corsOrigin, tpGet, hotelSearch, hotelGo, hotelFree, hotelCountry, countryCities, cityGeo, flightLive, flightExplore, serpUsage, resolveFile, TYPES };
 if (require.main !== module) return;                                      // required as a library: don't start the server
 
-const reply = (res, p, req) => p.then(r => send(res, r.status, r.body, null, corsOrigin(req.headers.origin)));
+const reply = (res, p, req) => p.then(r => r.location ? (res.writeHead(r.status, { Location: r.location, 'Cache-Control': 'no-store' }), res.end())
+  : send(res, r.status, r.body, null, corsOrigin(req.headers.origin)));
 const server = http.createServer((req, res) => {
   let url;
   try { url = new URL(req.url, 'http://localhost'); } catch (e) { return send(res, 400, 'Bad request', 'text/plain'); }
   if (req.method !== 'GET') return send(res, 405, 'Method not allowed', 'text/plain');
   if (url.pathname.startsWith('/tp/')) return reply(res, tpGet(url.pathname.slice(3), url.search), req);
   if (url.pathname === '/hotels/search') return reply(res, hotelSearch(url.searchParams), req);
+  if (url.pathname === '/hotels/go') return reply(res, hotelGo(url.searchParams), req);
   if (url.pathname === '/hotels/free') return reply(res, hotelFree(url.searchParams), req);
   if (url.pathname === '/hotels/country') return reply(res, hotelCountry(url.searchParams), req);
   if (url.pathname === '/geo/city') return reply(res, cityGeo(url.searchParams), req);

@@ -128,9 +128,11 @@ const STAYS = {
     }
     return list;
   },
-  /* -> {site,url,label}: where to book this place, with the dates filled in:
+  /* -> {site,url,label,keep?}: where to book this place, with the dates filled in:
      its own Booking.com page when Google gave one; else the site that gave the cheapest price, searched for the place;
-     else (no source, or a site with no search link here) the place on Google Hotels, where every site's offer shows.
+     else, for a Google place (token), the server's /hotels/go: straight to its cheapest offer on a booking site
+     (keep: its Google Hotels page, the link to save, which works without this server);
+     else (no source, or a site with no search link here) a Google Hotels search for the place.
      A guess on Booking.com could find nothing, or another place with a similar name. */
   book(p,o){
     const place=[p.name,o.city].filter(Boolean).join(', ');
@@ -140,8 +142,24 @@ const STAYS = {
     const src=String(p.source||'').toLowerCase().replace(/\.com$|\s.*$/,'');
     const s=HOTEL_SITES.find(x=>src&&x.name.toLowerCase().replace(/\.com$|\s.*$/,'')===src&&x.name!=='Google Hotels');
     if(s) return {site:s.name,label:'Book on '+s.name,url:s.url({...o,city:place,stars:''})};
+    if(/^[\w-]{8,300}$/.test(p.token||'')){ const keep=this.gHotel(p.token,o);
+      return {site:'the cheapest site',label:'Book',keep,
+        url:NET.SERVER+'/hotels/go?'+new URLSearchParams({token:p.token,q:place,ci:o.ci,co:o.co,adults:o.adults||1,fb:keep})}; }
     return {site:'Google Hotels',label:'Compare on Google Hotels',
       url:'https://www.google.com/travel/search?q='+encodeURIComponent(`${place} ${o.ci} to ${o.co} ${o.adults||1} adults`)};
+  },
+  /* the place's own page on Google Hotels, with every site's offer, for these dates and adults.
+     Google reads them from "ts", a small protobuf (guests: field 2, dates and nights: field 3); one it cannot read shows its own dates. */
+  gHotel(token,o){
+    const v=n=>{ const b=[]; do{ let x=n&127; n=Math.floor(n/128); if(n) x|=128; b.push(x); }while(n); return b; };
+    const num=(f,n)=>[f<<3,...v(n)], msg=(f,b)=>[f<<3|2,...v(b.length),...b], day=s=>s.split('-').flatMap((x,i)=>num(i+1,+x));
+    const n=Math.max(1,Math.round((Date.parse(o.co)-Date.parse(o.ci))/864e5));
+    const guests=[...Array.from({length:Math.max(1,+o.adults||1)},()=>msg(1,num(1,3))).flat(),...num(2,0)];
+    const b=[...num(1,1),...msg(2,guests),...msg(3,msg(2,[...msg(2,[...msg(1,day(o.ci)),...msg(2,day(o.co))]),...num(3,n)]))];
+    const A='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'; let ts='';   // base64url, no padding
+    for(let i=0;i<b.length;i+=3){ const w=b[i]<<16|(b[i+1]||0)<<8|(b[i+2]||0);
+      ts+=A[w>>18&63]+A[w>>12&63]+(i+1<b.length?A[w>>6&63]:'')+(i+2<b.length?A[w&63]:''); }
+    return `https://www.google.com/travel/hotels/entity/${token}/prices?ts=${ts}`;
   },
   /* hotels page: every kind of place, cheapest first; a max per night drops the priced places above it */
   live(props,nights,budget){
@@ -384,7 +402,7 @@ function drawSuggestions(grid,c,P,choose,list,full,ctr){
     if(h.noPrice){ const inp=grid.querySelector(`[data-p="${i}"]`); total=parseFloat(inp.value);
       if(!(total>=0)){ H.toast('Enter the total price you found first'); inp.focus(); return; } }
     // where to book it later: the place's own site, else the same place Book opens (never a Booking.com name guess)
-    const link=h.link&&!/booking\.com\/hotel\//i.test(h.link)?h.link:STAYS.book(h,bo).url;
+    const bk=STAYS.book(h,bo), link=h.link&&!/booking\.com\/hotel\//i.test(h.link)?h.link:bk.keep||bk.url;
     choose({name:h.name,total:Math.round(total),link,rating:h.rating,hostel:h.hostel,image:h.image}); });
 }
 

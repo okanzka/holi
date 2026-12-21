@@ -109,10 +109,10 @@ function renderLive(){
       <div class="row">${p.noPrice?'<div class="hint">no price for these dates</div>':`<div><div class="amt">${H.money(p.tot/n,cur)}<span class="hint"> /night</span></div><div class="hint">${H.money(p.tot,cur)} total</div></div>`}
       ${p.noPrice?'':`<button class="btn ghost sm" data-live="${i}" title="Save to your shortlist" aria-label="Save ${H.esc(p.name)} to your shortlist">♡</button>`}
       <a class="btn primary sm" href="${H.esc(b.url)}" target="_blank" rel="noopener" title="Opens ${H.esc(b.site)} for this place with your dates">${H.esc(b.label)} ↗</a></div></div>`; }).join('');
-  const save=b=>{ const p=L[+b.dataset.live];
+  const save=b=>{ const p=L[+b.dataset.live], bk=STAYS.book(p,opts(S.ci,S.co));
     const SL=H.list('shortlist');
     SL.push({id:Date.now(),city:S.city,name:p.name,site:p.source||'Live price',price:Math.round(p.tot),rating:p.rating?Math.min(10,+(p.rating*2).toFixed(1)):null,
-      area:'',link:STAYS.book(p,opts(S.ci,S.co)).url,ci:S.ci,co:S.co,nights:n,cur});
+      area:'',link:bk.keep||bk.url,ci:S.ci,co:S.co,nights:n,cur});
     H.save('shortlist',SL); H.toast('Added to shortlist 💖'); renderShortlist(); b.disabled=true; b.textContent='♥'; };
   box.querySelectorAll('[data-live]').forEach(b=>b.onclick=()=>save(b));
   // the photo or the name opens the place window: all photos and details
