@@ -109,6 +109,22 @@ test('the info line names the chosen window', () => {
   assert.match(IDEAS.describe(IDEAS.window(t, { k: 'dates', start: '2026-12-20', end: '2026-12-30' })), /20 Dec.*30 Dec.*any length/);
 });
 
+/* offline (Ryanair cannot be reached) the page said "No round trips found … try other days": a wrong hint */
+const fakeFetch = ryanair => async url => {
+  if (String(url).includes('ryanair.com')) { if (!ryanair) throw new TypeError('Failed to fetch'); return { ok: true, status: 200, json: async () => ryanair }; }
+  return { ok: true, status: 200, json: async () => ({}) };                     // the local server: no other source on
+};
+
+test('Ryanair cannot be reached and nothing else came: prices could not load, not "no round trips"', async () => {
+  const { IDEAS } = load('airports.js', 'common.js', 'ideas.js', { fetch: fakeFetch(null) });
+  await assert.rejects(IDEAS.find('NUE', IDEAS.window(new Date(2026, 11, 12), { k: '7' })), /Could not load prices/);
+});
+
+test('Ryanair answers with no fares: that is a real "nothing found"', async () => {
+  const { IDEAS } = load('airports.js', 'common.js', 'ideas.js', { fetch: fakeFetch({ fares: [] }) });
+  assert.equal((await IDEAS.find('NUE', IDEAS.window(new Date(2026, 11, 12), { k: '7' }))).length, 0);
+});
+
 test('the home airport defaults to Nürnberg', () => {
   const { IDEAS } = load('airports.js', 'common.js', 'ideas.js');
   assert.equal(IDEAS.from(), 'NUE');

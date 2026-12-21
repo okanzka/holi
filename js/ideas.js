@@ -78,8 +78,9 @@ const IDEAS = {
       TP.available().then(ok=>ok?TP.roundTrips(q):[]).catch(()=>null),
       this.google(fromCode,w,cur,signal).catch(()=>null) ]);
     NET.check(signal);
-    if(ry===null&&tp===null&&g===null) throw new Error('Could not load prices');
-    return this.pick([...(ry||[]),...(tp||[]),...(g||[])],fromCode,w);
+    const list=this.pick([...(ry||[]),...(tp||[]),...(g||[])],fromCode,w);
+    if(!list.length&&ry===null) throw new Error('Could not load prices');   // Ryanair, the main source, failed: "nothing found" would be wrong
+    return list;
   },
   /* a city photo from Wikipedia (empty when there is none) */
   _img:new Map(),
