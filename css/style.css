@@ -628,6 +628,58 @@ html[data-theme="dark"] .cal-sum{box-shadow:0 0 0 1px rgba(255,255,255,.08)}
 .st-name{font-size:1rem;line-height:1.25}
 .st-price b{font:700 1.4rem/1.2 var(--font-d);letter-spacing:-.03em;color:var(--ink);margin-right:6px;font-variant-numeric:tabular-nums}
 .st-price span{font-size:.8rem;color:var(--muted)}
+
+/* ---------- a place: one photo on its card; a tap opens the place window (all photos and details) ---------- */
+.item.has-photo{grid-template-columns:96px 1fr auto}
+.pl-photo{position:relative;width:96px;height:72px;border:0;padding:0;border-radius:12px;overflow:hidden;cursor:pointer;display:grid;place-items:center;font-size:1.6rem;
+  background:linear-gradient(135deg,var(--lagoon),var(--sun-l));transition:transform var(--t-fast) ease-out}
+.pl-photo:active{transform:scale(.96)}
+.pl-photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.pl-photo small,.st-count{position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.6);color:#fff;border-radius:999px;padding:2px 7px;font-size:.7rem;font-weight:600;line-height:1.3}
+.pl-name{border:0;background:none;padding:0;margin:0;font:inherit;color:inherit;text-align:left;cursor:pointer;border-radius:4px}
+@media (hover:hover){.pl-name:hover{text-decoration:underline;text-underline-offset:3px}}
+button.st-img{display:block;width:100%;border:0;padding:0;cursor:pointer;font:inherit;color:inherit;text-align:left}
+.place-dlg{width:min(720px,calc(100% - 32px));max-width:none;max-height:calc(100dvh - 48px);padding:0;border:0;border-radius:var(--radius);
+  background:var(--paper);color:var(--ink);box-shadow:var(--shadow-lg);overflow:auto;overscroll-behavior:contain}
+.place-dlg::backdrop{background:rgba(6,16,30,.55)}
+.place-dlg[open]{animation:pd-in .32s var(--spring)}
+@keyframes pd-in{from{opacity:0;transform:translateY(16px)}}
+html:has(.place-dlg[open]){overflow:hidden}                        /* the page behind does not scroll */
+.pd-photos{position:relative;background:var(--sand)}
+.pd-track{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;width:100%;aspect-ratio:3/2;max-height:min(56dvh,460px)}   /* width set, or the height cap narrows it */
+.pd-track::-webkit-scrollbar{display:none}
+.pd-track img{flex:0 0 100%;width:100%;height:100%;object-fit:cover;scroll-snap-align:start;scroll-snap-stop:always}
+.pd-none{display:grid;place-items:center;align-content:center;gap:4px;height:150px;color:#1c1c1e;font-size:.9rem;font-weight:600;background:linear-gradient(135deg,var(--lagoon),var(--sun-l))}
+.pd-none span{font-size:2.2rem}
+.pd-close,.pd-nav{position:absolute;border:0;border-radius:999px;background:var(--glass-strong);color:var(--ink);cursor:pointer;display:grid;place-items:center;box-shadow:0 1px 4px rgba(0,0,0,.22)}
+.pd-close{top:12px;right:12px;width:36px;height:36px;font-size:1rem}
+.pd-nav{top:50%;transform:translateY(-50%);width:40px;height:40px;font-size:1.5rem;line-height:1}
+.pd-nav.prev{left:12px}
+.pd-nav.next{right:12px}
+.pd-count{position:absolute;bottom:12px;right:12px;background:rgba(0,0,0,.6);color:#fff;border-radius:999px;padding:3px 10px;font-size:.78rem;font-weight:600;font-variant-numeric:tabular-nums}
+.pd-body{padding:20px 24px 24px;display:flex;flex-direction:column;gap:8px}
+.pd-body h2{margin:0;font-size:1.4rem;line-height:1.2}
+.pd-body h3{margin:12px 0 0;font-size:.95rem}
+.pd-body p{margin:0}
+.pd-price b{font:700 1.4rem/1.2 var(--font-d);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.pd-about{color:var(--ink-soft)}
+.pd-list{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.pd-list li{display:flex;justify-content:space-between;gap:12px;padding:8px 12px;background:var(--sand);border-radius:10px}
+.pd-list li b{font-variant-numeric:tabular-nums}
+.pd-tags{display:flex;flex-wrap:wrap;gap:6px}
+.pd-tags span{background:var(--sand);border-radius:999px;padding:4px 10px;font-size:.82rem}
+.pd-actions{margin-top:12px;gap:8px}
+.pd-actions .btn.primary{margin-left:auto}
+@media (hover:none){.pd-nav{display:none}}                          /* touch screens: swipe the photos */
+@media (max-width:560px){
+  .item.has-photo{grid-template-columns:80px 1fr}
+  .item.has-photo > .row{grid-column:1/-1}
+  .pl-photo{width:80px;height:64px}
+  .place-dlg{width:100%;max-height:92dvh;margin:auto 0 0;border-radius:22px 22px 0 0}   /* a sheet from the bottom */
+  .pd-body{padding:16px 16px calc(20px + env(safe-area-inset-bottom))}
+  .pd-actions .btn.primary{margin-left:0}
+}
+@media (prefers-reduced-motion:reduce){.place-dlg[open]{animation:none}}
 .st-own{margin-top:20px;background:var(--sand);border-radius:16px;padding:16px}
 .st-map{margin-bottom:16px}
 .st-map-canvas{height:360px;border-radius:18px;overflow:hidden;background:var(--sand);isolation:isolate;z-index:0}

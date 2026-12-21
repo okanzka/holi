@@ -83,13 +83,20 @@ async function hotelSearch(q){                                           // q: U
     const r = await fetch('https://serpapi.com/search.json?' + p, { signal: AbortSignal.timeout(25000) });
     const j = await r.json();
     if (!r.ok || j.error) return out(r.ok ? 502 : r.status, { error: j.error || ('SerpApi ' + r.status) });
-    // pass on only what the page needs (and never the key)
-    const props = (j.properties || []).map(h => ({ name: h.name, type: h.type, link: h.link || null, description: h.description || '',
-      night: h.rate_per_night && h.rate_per_night.extracted_lowest, total: h.total_rate && h.total_rate.extracted_lowest,
-      rating: h.overall_rating || null, reviews: h.reviews || 0, stars: h.extracted_hotel_class || null,
-      image: h.images && h.images[0] && (h.images[0].thumbnail || h.images[0].original_image) || null,
-      gps: h.gps_coordinates || null, amenities: (h.amenities || []).slice(0, 6),
-      source: h.prices && h.prices[0] && h.prices[0].source || null }));
+    // pass on only what the page needs (and never the key): a small photo for the card, big ones and details for the place window
+    const props = (j.properties || []).map(h => { const img = h.images || [];
+      return { name: h.name, type: h.type, link: h.link || null, description: h.description || '',
+        night: h.rate_per_night && h.rate_per_night.extracted_lowest, total: h.total_rate && h.total_rate.extracted_lowest,
+        rating: h.overall_rating || null, reviews: h.reviews || 0, stars: h.extracted_hotel_class || null,
+        image: img[0] && (img[0].thumbnail || img[0].original_image) || null,
+        photos: img.map(x => x && (x.original_image || x.thumbnail)).filter(Boolean).slice(0, 8),
+        gps: h.gps_coordinates || null, amenities: (h.amenities || []).slice(0, 12),
+        source: h.prices && h.prices[0] && h.prices[0].source || null,
+        checkIn: h.check_in_time || null, checkOut: h.check_out_time || null, locationRating: h.location_rating || null,
+        prices: (h.prices || []).map(x => ({ source: x.source, night: x.rate_per_night && x.rate_per_night.extracted_lowest }))
+          .filter(x => x.source && x.night > 0).sort((a, b) => a.night - b.night).slice(0, 4),
+        nearby: (h.nearby_places || []).filter(n => n && n.name).slice(0, 3)
+          .map(n => { const t = (n.transportations || [])[0]; return { name: n.name, how: t ? [t.type, t.duration].filter(Boolean).join(' ') : '' }; }) }; });
     const body = JSON.stringify({ ok: true, properties: props });
     hotelCache.set(ck, { t: Date.now(), body });
     return out(200, body);
@@ -173,16 +180,18 @@ async function hotelFree(q){                                             // q: U
     const nights = Math.round((Date.parse(co) - Date.parse(ci)) / 864e5);
     const props = [];
     for (let i = 0; i < picked.length; i += 9) props.push(...await Promise.all(picked.slice(i, i + 9).map(async h => {
-      let best = null;
+      let best = null; const rates = [];
       try {
         const r = await getJson(xo + 'rates?' + new URLSearchParams({ hotel_key: h.key, chk_in: ci, chk_out: co, currency: cur, adults }), 12000);
-        (r.result && r.result.rates || []).forEach(x => { const n = x.rate + (x.tax || 0); if (x.rate > 0 && (!best || n < best.n)) best = { n, name: x.name }; });
+        (r.result && r.result.rates || []).forEach(x => { const n = x.rate + (x.tax || 0); if (!(x.rate > 0)) return;
+          rates.push({ source: x.name, night: Math.round(n) }); if (!best || n < best.n) best = { n, name: x.name }; });
       } catch (e) {}                                                      // no rate: the place is still listed, without a price
       const rs = h.review_summary || {};
       return { name: h.name, type: h.accommodation_type || 'Hotel', link: h.url || null, description: '',
         night: best ? Math.round(best.n) : null, total: best ? Math.round(best.n * nights) : null,
-        rating: rs.rating || null, reviews: rs.count || 0, stars: null, image: h.image || null,
-        gps: h.geo || null, amenities: [], source: best ? best.name : null };
+        rating: rs.rating || null, reviews: rs.count || 0, stars: null, image: h.image || null, photos: h.image ? [h.image] : [],
+        gps: h.geo || null, amenities: [], source: best ? best.name : null,
+        prices: rates.filter(x => x.source).sort((a, b) => a.night - b.night).slice(0, 4) };
     })));
     const body = JSON.stringify({ ok: true, properties: props });
     freeCache.set(ck, { t: Date.now(), body });

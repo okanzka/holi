@@ -607,6 +607,46 @@ def ideas_when(browser, base):
     ctx.close()
 
 
+# Hotels: one photo on each place; a tap opens the place window (all photos and details). Made-up places, no real search.
+PNG = bytes.fromhex('89504e470d0a1a0a0000000d4948445200000001000000010806000000'
+                    '1f15c4890000000d49444154789c63f8cfc0f01f0005000201a0f3b3e30000000049454e44ae426082')
+PLACE = {'name': 'Hotel Testa', 'type': 'hotel', 'night': 80, 'total': 160, 'rating': 4.2, 'reviews': 300, 'stars': 3, 'link': 'https://hotel.test/',
+         'image': 'https://img.test/a.png', 'photos': ['https://img.test/a.png', 'https://img.test/b.png', 'https://img.test/c.png'],
+         'gps': {'latitude': 41.9, 'longitude': 12.5}, 'amenities': ['Free Wi-Fi', 'Breakfast'], 'source': 'Booking.com',
+         'prices': [{'source': 'Booking.com', 'night': 80}, {'source': 'Expedia', 'night': 84}], 'nearby': [{'name': 'Station', 'how': 'Walking 5 min'}]}
+
+
+def place_window(browser, base):
+    for wn, w in (('desktop', 1280), ('phone 320', 320)):
+        ctx, page = new_page(browser, base, w, height=800)
+        page.route('https://img.test/**', lambda r: r.fulfill(status=200, content_type='image/png', body=PNG))
+        page.route('**/hotels/country**', lambda r: r.fulfill(status=200, content_type='application/json', body='{"ok":true}'))
+        page.route('**/hotels/search**', lambda r: r.fulfill(status=200, content_type='application/json', body=json.dumps({'ok': True, 'properties': [PLACE]})))
+        page.route('**/hotels/free**', lambda r: r.fulfill(status=200, content_type='application/json', body='{"ok":true,"properties":[]}'))
+        page.route('**/tp/health', lambda r: r.fulfill(status=200, content_type='application/json', body='{"ok":true,"hotels":true,"freeHotels":true}'))
+        page.goto(f'{base}/hotels.html')
+        day = lambda n: (datetime.date.today() + datetime.timedelta(days=n)).isoformat()
+        page.fill('#f [name=city]', 'Testville'); page.fill('#f [name=ci]', day(30)); page.fill('#f [name=co]', day(32))
+        page.click('#f button[type=submit]')
+        page.wait_for_selector('#live .pl-photo img', timeout=15000)
+        check(f'place window @ {wn}: the place shows its photo and 📷 3', page.locator('#live .pl-photo small').inner_text() == '📷 3')
+        page.click('#live .pl-photo')
+        page.wait_for_selector('#placeDlg[open] .pd-track img')
+        page.wait_for_timeout(450)                                         # the window has slid in
+        m = page.evaluate("""() => { const d = document.querySelector('#placeDlg'), t = d.querySelector('.pd-track'), r = d.getBoundingClientRect();
+          return { top: d.contains(document.elementFromPoint(r.left + r.width / 2, r.top + 40)), dw: d.clientWidth, tw: t.clientWidth,
+                   iw: t.querySelector('img').clientWidth, count: d.querySelector('.pd-count').textContent, right: r.right, bottom: r.bottom,
+                   sideways: d.scrollWidth > d.clientWidth + 1 }; }""")
+        check(f'place window @ {wn}: on top of everything', m['top'])
+        check(f'place window @ {wn}: the photo fills the width (no gap)', m['dw'] == m['tw'] == m['iw'], m)
+        check(f'place window @ {wn}: on screen, nothing sideways', m['right'] <= w + 1 and m['bottom'] <= 801 and not m['sideways'], m)
+        check(f'place window @ {wn}: counter 1 / 3', m['count'] == '1 / 3', m['count'])
+        page.keyboard.press('Escape')
+        check(f'place window @ {wn}: Escape closes it', not page.evaluate("document.querySelector('#placeDlg').open"))
+        check(f'place window @ {wn}: no script errors', not page.errors, page.errors[:2])
+        ctx.close()
+
+
 def main():
     proc, base = start_server()
     try:
@@ -627,6 +667,7 @@ def main():
             nav_fits(browser, base)
             users_found(browser, base)
             ideas_when(browser, base)
+            place_window(browser, base)
             if LIVE:
                 live_searches(browser, base)
             browser.close()

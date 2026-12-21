@@ -100,18 +100,25 @@ function renderLive(){
   if(live.country) return renderCountry(box,n,cur);
   const L=STAYS.live(live.list,n,S.budget);
   if(!L.length){ box.innerHTML=`<div class="empty">No places found for ${H.esc(S.city)} on these dates${S.budget?' within your budget':''}. Try another spelling, other dates, or the sites below.</div>`; return; }
-  box.innerHTML=L.map((p,i)=>{ const b=STAYS.book(p,opts(S.ci,S.co));
-    return `<div class="item" data-card="${i}"><div>
-      <div class="t">${p.hostel?'🛏️':'🏨'} ${H.esc(p.name)}${p.rating?`<span class="stay-pill">⭐ ${p.rating}</span>`:''}</div>
+  box.innerHTML=L.map((p,i)=>{ const b=STAYS.book(p,opts(S.ci,S.co)), k=(p.photos||[]).length;
+    return `<div class="item has-photo" data-card="${i}">
+      <button type="button" class="pl-photo" data-open="${i}" aria-label="Photos and details: ${H.esc(p.name)}"><span aria-hidden="true">${p.hostel?'🛏️':'🏨'}</span>${p.image?`<img src="${H.esc(STAYS.photo(p.image))}" alt="" loading="lazy" decoding="async">`:''}${k>1?`<small>📷 ${k}</small>`:''}</button>
+      <div>
+      <div class="t"><button type="button" class="pl-name" data-open="${i}">${H.esc(p.name)}</button>${p.rating?`<span class="stay-pill">⭐ ${p.rating}</span>`:''}</div>
       <div class="s">${H.esc(p.type||'Hotel')}${p.source?' · cheapest on '+H.esc(p.source):''}</div></div>
       <div class="row">${p.noPrice?'<div class="hint">no price for these dates</div>':`<div><div class="amt">${H.money(p.tot/n,cur)}<span class="hint"> /night</span></div><div class="hint">${H.money(p.tot,cur)} total</div></div>`}
       ${p.noPrice?'':`<button class="btn ghost sm" data-live="${i}" title="Save to your shortlist" aria-label="Save ${H.esc(p.name)} to your shortlist">♡</button>`}
       <a class="btn primary sm" href="${H.esc(b.url)}" target="_blank" rel="noopener" title="Opens ${H.esc(b.site)} for this place with your dates">Book on ${H.esc(b.site)} ↗</a></div></div>`; }).join('');
-  box.querySelectorAll('[data-live]').forEach(b=>b.onclick=()=>{ const p=L[+b.dataset.live];
+  const save=b=>{ const p=L[+b.dataset.live];
     const SL=H.list('shortlist');
     SL.push({id:Date.now(),city:S.city,name:p.name,site:p.source||'Live price',price:Math.round(p.tot),rating:p.rating?Math.min(10,+(p.rating*2).toFixed(1)):null,
       area:'',link:STAYS.book(p,opts(S.ci,S.co)).url,ci:S.ci,co:S.co,nights:n,cur});
-    H.save('shortlist',SL); H.toast('Added to shortlist 💖'); renderShortlist(); b.disabled=true; b.textContent='♥'; });
+    H.save('shortlist',SL); H.toast('Added to shortlist 💖'); renderShortlist(); b.disabled=true; b.textContent='♥'; };
+  box.querySelectorAll('[data-live]').forEach(b=>b.onclick=()=>save(b));
+  // the photo or the name opens the place window: all photos and details
+  box.querySelectorAll('.pl-photo img').forEach(img=>img.onerror=()=>img.remove());
+  box.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{ const i=+b.dataset.open, p=L[i], sv=box.querySelector(`[data-live="${i}"]`);
+    STAYS.open(p,{nights:n,cur,book:STAYS.book(p,opts(S.ci,S.co)),action:sv&&!sv.disabled?{label:'♡ Save to shortlist',run:()=>save(sv)}:null}); });
   // the same places on a map, around the city centre (or their middle when the centre is unknown)
   const key=live.key;
   STAYS.centre(S.city).then(ctr=>{ if(live.key!==key) return;

@@ -139,6 +139,73 @@ const STAYS = {
     const max=+budget||0;
     return this.pick(props,'both',nights,24).filter(p=>!max||p.noPrice||(p.night||p.tot/nights)<=max);
   },
+  /* a photo in the size it is shown (h -1: any height): TripAdvisor sends a 1 MB original unless asked for less;
+     Google sizes its card photos, but its big ones come as =s10000 (up to 2.6 MB), so the window asks for its own width */
+  photo(u,w=400,h=300){ if(!u) return ''; u=String(u);
+    if(/^https:\/\/dynamic-media-cdn\.tripadvisor\.com\//.test(u)) return u.split('?')[0]+`?w=${w}&h=${h}&s=1`;
+    if(h===-1&&/^https:\/\/lh\d\.googleusercontent\.com\/[^?#]+$/.test(u)) return u.replace(/=[\w-]*$/,'')+'=s'+w;
+    return u; },
+  /* what the place window shows; old saved results (one photo, no details) work too */
+  details(p){
+    const big=[...(p.photos&&p.photos.length?p.photos:[p.image])].filter(u=>/^https:\/\//i.test(String(u||''))).map(u=>this.photo(u,1200,-1));
+    const t=String(p.type||''), type=p.hostel||/hostel/i.test(t)?'Hostel':t?t[0].toUpperCase()+t.slice(1):'Hotel';
+    const facts=[type];
+    if(p.stars) facts.push('★'.repeat(Math.min(5,p.stars)));
+    facts.push(p.rating?`⭐ ${(+p.rating).toFixed(1)}${p.reviews?` (${(+p.reviews).toLocaleString('en-US')} reviews)`:''}`:'no rating yet');
+    if(p.locationRating) facts.push(`Location ${p.locationRating} / 5`);
+    const ll=this.ll(p), link=/^https?:\/\//i.test(String(p.link||''))?p.link:null;
+    return { photos:[...new Set(big)], facts,
+      prices:(p.prices||[]).filter(x=>x&&x.source&&x.night>0).sort((a,b)=>a.night-b.night),
+      map:ll?'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(ll.join(',')):null,
+      page:link?{label:/tripadvisor\./i.test(link)?'Reviews on Tripadvisor':'Hotel website',url:link}:null,
+      description:p.description||'', amenities:p.amenities||[], nearby:(p.nearby||[]).filter(x=>x&&x.name),
+      checkIn:p.checkIn||'', checkOut:p.checkOut||'' };
+  },
+  /* the place window (a modal dialog): every photo, swipe or ‹ ›, and the details.
+     o: {nights, cur, book:{site,url}, action:{label,run}} — action is Save or Choose, depending on the page */
+  open(p,o={}){
+    const d=this.details(p), dlg=this.dialog(), esc=H.esc, n=o.nights||1, cur=o.cur||'EUR', tot=p.tot||p.total||(p.night?p.night*n:null), N=d.photos.length;
+    const time=[d.checkIn&&`Check-in from ${esc(d.checkIn)}`,d.checkOut&&`check-out until ${esc(d.checkOut)}`].filter(Boolean).join(', ');
+    dlg.innerHTML=`<div class="pd-photos">${N?`<div class="pd-track" tabindex="0" role="group" aria-label="Photos of ${esc(p.name)}">${d.photos.map((u,i)=>
+        `<img src="${esc(u)}" alt="${esc(p.name)}, photo ${i+1} of ${N}" loading="${i<2?'eager':'lazy'}" decoding="async">`).join('')}</div>
+        ${N>1?`<button type="button" class="pd-nav prev" aria-label="Previous photo">‹</button><button type="button" class="pd-nav next" aria-label="Next photo">›</button><span class="pd-count">1 / ${N}</span>`:''}`
+        :`<div class="pd-none"><span aria-hidden="true">${/hostel/i.test(d.facts[0])?'🛏️':'🏨'}</span>No photos of this place</div>`}
+        <button type="button" class="pd-close" data-close aria-label="Close">✕</button></div>
+      <div class="pd-body">
+        <h2 id="pdName">${esc(p.name)}</h2>
+        <div class="s">${d.facts.map(esc).join(' · ')}</div>
+        <div class="pd-price">${tot?`<b>${H.money(tot/n,cur)}</b> / night · ${H.money(tot,cur)} for ${n} night${n>1?'s':''}${p.source?` · cheapest on ${esc(p.source)}`:''}`:'<span class="hint">No price for these dates</span>'}</div>
+        ${d.description?`<p class="pd-about">${esc(d.description)}</p>`:''}
+        ${d.prices.length>1?`<h3>Price per night on each site</h3><ul class="pd-list">${d.prices.map(x=>`<li><span>${esc(x.source)}</span><b>${H.money(x.night,cur)}</b></li>`).join('')}</ul>`:''}
+        ${d.amenities.length?`<h3>Amenities</h3><div class="pd-tags">${d.amenities.map(a=>`<span>${esc(a)}</span>`).join('')}</div>`:''}
+        ${time?`<h3>Arriving and leaving</h3><p>${time}</p>`:''}
+        ${d.nearby.length?`<h3>Nearby</h3><ul class="pd-list">${d.nearby.map(x=>`<li><span>${esc(x.name)}</span><span class="hint">${esc(x.how)}</span></li>`).join('')}</ul>`:''}
+        <div class="row pd-actions">${o.action?`<button type="button" class="btn ghost sm" data-act>${esc(o.action.label)}</button>`:''}
+          ${d.map?`<a class="btn ghost sm" href="${esc(d.map)}" target="_blank" rel="noopener">🗺️ Map ↗</a>`:''}
+          ${d.page?`<a class="btn ghost sm" href="${esc(d.page.url)}" target="_blank" rel="noopener">${esc(d.page.label)} ↗</a>`:''}
+          ${o.book?`<a class="btn primary sm" href="${esc(o.book.url)}" target="_blank" rel="noopener">Book on ${esc(o.book.site)} ↗</a>`:''}</div>
+      </div>`;
+    const track=dlg.querySelector('.pd-track'), count=dlg.querySelector('.pd-count');
+    if(track){
+      const imgs=()=>track.querySelectorAll('img'), at=()=>Math.round(track.scrollLeft/(track.clientWidth||1));
+      const sync=()=>{ const k=imgs().length; if(!k){ track.parentNode.querySelectorAll('.pd-nav,.pd-count').forEach(e=>e.remove());
+          track.outerHTML='<div class="pd-none"><span aria-hidden="true">🏨</span>No photos of this place</div>'; return; }
+        if(count) count.textContent=`${Math.min(at(),k-1)+1} / ${k}`; };
+      imgs().forEach(i=>i.onerror=()=>{ i.remove(); sync(); });                 // a photo that will not load is left out
+      track.addEventListener('scroll',sync,{passive:true});
+      dlg.querySelectorAll('.pd-nav').forEach(b=>b.onclick=()=>{ const k=imgs().length, i=(at()+(b.classList.contains('next')?1:-1)+k)%k;
+        track.scrollTo({left:i*track.clientWidth,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'}); });
+    }
+    const act=dlg.querySelector('[data-act]'); if(act) act.onclick=()=>{ dlg.close(); o.action.run(); };
+    if(typeof dlg.showModal==='function'){ if(!dlg.open) dlg.showModal(); } else dlg.setAttribute('open','');
+    dlg.scrollTop=0; dlg.querySelector('.pd-close').focus();
+  },
+  dialog(){
+    let d=document.getElementById('placeDlg'); if(d) return d;
+    d=document.createElement('dialog'); d.id='placeDlg'; d.className='place-dlg'; d.setAttribute('aria-labelledby','pdName');
+    d.addEventListener('click',e=>{ if(e.target===d||e.target.closest('[data-close]')) d.close(); });   // ✕, or a tap outside the window
+    document.body.appendChild(d); return d;
+  },
   links(c,adults){
     const q=encodeURIComponent(c.city);
     return [
@@ -285,8 +352,8 @@ function drawSuggestions(grid,c,P,choose,list,full,ctr){
   const far=h=>{ const ll=STAYS.ll(h); if(!ll||!mid) return ''; const d=STAYS.km(ll,mid);
     return `<div class="s">📍 ${d<1?Math.round(d*20)*50+' m':d.toFixed(1)+' km'} to ${ctr?'the centre':'the middle of these places'}</div>`; };
   grid.innerHTML=list.map((h,i)=>`<div class="st-card${pick&&pick.name===h.name?' chosen':''}" data-card="${i}">
-      <div class="st-img"${h.image?` style="background-image:url('${H.esc(h.image)}'),linear-gradient(135deg,var(--lagoon),var(--sun-l))"`:''}><span class="st-type">${h.hostel?'🛏️ Hostel':'🏨 Hotel'}</span></div>
-      <div class="st-body"><b class="st-name">${H.esc(h.name)}</b>
+      <button type="button" class="st-img" data-open="${i}" aria-label="Photos and details: ${H.esc(h.name)}"${h.image?` style="background-image:url('${H.esc(STAYS.photo(h.image))}'),linear-gradient(135deg,var(--lagoon),var(--sun-l))"`:''}><span class="st-type">${h.hostel?'🛏️ Hostel':'🏨 Hotel'}</span>${(h.photos||[]).length>1?`<span class="st-count">📷 ${h.photos.length}</span>`:''}</button>
+      <div class="st-body"><b class="st-name"><button type="button" class="pl-name" data-open="${i}">${H.esc(h.name)}</button></b>
         <div class="s">${h.stars?'★'.repeat(Math.min(5,h.stars))+' · ':''}${h.rating?`⭐ ${(+h.rating).toFixed(1)}${h.reviews?` (${h.reviews.toLocaleString('en-US')})`:''}`:'no rating yet'}</div>${far(h)}
         ${h.noPrice
           ?`<div class="st-price"><span>No price found for these dates. Check it, then enter the total:</span></div>
@@ -297,6 +364,10 @@ function drawSuggestions(grid,c,P,choose,list,full,ctr){
       </div></div>`).join('')
     +(more>0?`<div style="grid-column:1/-1;text-align:center"><button type="button" class="btn ghost sm" data-more>Show ${more} more place${more>1?'s':''}</button></div>`:'');
   const mb=grid.querySelector('[data-more]'); if(mb) mb.onclick=()=>drawSuggestions(grid,c,P,choose,full,full,ctr);
+  // the photo or the name opens the place window: all photos and details; Choose there is the card's Choose
+  grid.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{ const i=+b.dataset.open, h=list[i];
+    STAYS.open(h,{nights:c.nights,cur,book:STAYS.book(h,{city:c.city,ci:c.ci,co:c.co,adults:P.adults||1,children:P.children||0,rooms:1}),
+      action:h.noPrice?null:{label:'Choose this place',run:()=>grid.querySelector(`[data-i="${i}"]`).click()}}); });
   drawStayMap(grid.parentNode.querySelector('#stMap'),grid,list,c,P,mid,!!ctr);
   grid.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{ const i=+b.dataset.i, h=list[i];
     let total=h.tot;
