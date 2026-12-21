@@ -37,10 +37,34 @@ test('Book opens the site with the cheapest price, for this place and these date
   const exp = STAYS.book({ name: 'Mid Hotel', source: 'Expedia' }, o);
   assert.equal(exp.site, 'Expedia');
   assert.match(exp.url, /destination=Mid%20Hotel%2C%20Lisbon&startDate=2027-03-01&endDate=2027-03-04/);
-  // an unknown or missing source falls back to Booking.com, still with the place and dates
+  assert.equal(agoda.label, 'Book on Agoda');
+  // an unknown or missing source: not a guess on Booking.com (a name search there can find nothing, or another place),
+  // but the place on Google Hotels, where its price came from, with every site's offer
   for (const source of ['Trip.com', null]) {
     const b = STAYS.book({ name: 'Posh Palace', source }, o);
-    assert.equal(b.site, 'Booking.com');
-    assert.match(b.url, /ss=Posh%20Palace%2C%20Lisbon&checkin=2027-03-01&checkout=2027-03-04&group_adults=2/);
+    assert.equal(b.site, 'Google Hotels');
+    assert.equal(b.label, 'Compare on Google Hotels');
+    assert.equal(b.url, 'https://www.google.com/travel/search?q=Posh%20Palace%2C%20Lisbon%202027-03-01%20to%202027-03-04%202%20adults');
   }
+});
+
+/* Prague, Dec 2026: "Wellness Rooms Central" had a Google price but no source; Book opened a Booking.com name search,
+   which found "No properties found" (and a place 10 km away) */
+test('a Google place with no source is not sent to a Booking.com name search', () => {
+  const { STAYS } = load('airports.js', 'common.js', 'stays.js');
+  const o = { city: 'Prague', ci: '2026-12-26', co: '2026-12-28', adults: 1, children: 0, rooms: 1 };
+  const b = STAYS.book({ name: 'Wellness Rooms Central', type: 'hotel', night: 38, source: null, link: null, prices: [] }, o);
+  assert.ok(!b.url.includes('booking.com'), b.url);
+  assert.equal(b.url, 'https://www.google.com/travel/search?q=Wellness%20Rooms%20Central%2C%20Prague%202026-12-26%20to%202026-12-28%201%20adults');
+});
+
+test('a Booking.com page from Google opens that very place, with the dates', () => {
+  const { STAYS } = load('airports.js', 'common.js', 'stays.js');
+  const o = { city: 'Prague', ci: '2026-12-26', co: '2026-12-28', adults: 1, children: 0, rooms: 1 };
+  const b = STAYS.book({ name: 'Wellness Hostel Central', source: 'Booking.com',
+    link: 'https://www.booking.com/hotel/cz/sauna-central.en-gb.html?aid=2068758&utm_source=seogooglelocal&label=x' }, o);
+  assert.deepStrictEqual([b.site, b.label], ['Booking.com', 'Book on Booking.com']);
+  assert.equal(b.url, 'https://www.booking.com/hotel/cz/sauna-central.en-gb.html?checkin=2026-12-26&checkout=2026-12-28&group_adults=1&group_children=0&no_rooms=1');
+  // a Booking.com source without such a page: the Booking.com search, as before
+  assert.match(STAYS.book({ name: 'Old Town Inn', source: 'Booking.com', link: 'https://oldtown.example' }, o).url, /^https:\/\/www\.booking\.com\/searchresults\.html\?ss=Old%20Town%20Inn%2C%20Prague/);
 });

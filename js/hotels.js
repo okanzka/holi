@@ -108,7 +108,7 @@ function renderLive(){
       <div class="s">${H.esc(p.type||'Hotel')}${p.source?' · cheapest on '+H.esc(p.source):''}</div></div>
       <div class="row">${p.noPrice?'<div class="hint">no price for these dates</div>':`<div><div class="amt">${H.money(p.tot/n,cur)}<span class="hint"> /night</span></div><div class="hint">${H.money(p.tot,cur)} total</div></div>`}
       ${p.noPrice?'':`<button class="btn ghost sm" data-live="${i}" title="Save to your shortlist" aria-label="Save ${H.esc(p.name)} to your shortlist">♡</button>`}
-      <a class="btn primary sm" href="${H.esc(b.url)}" target="_blank" rel="noopener" title="Opens ${H.esc(b.site)} for this place with your dates">Book on ${H.esc(b.site)} ↗</a></div></div>`; }).join('');
+      <a class="btn primary sm" href="${H.esc(b.url)}" target="_blank" rel="noopener" title="Opens ${H.esc(b.site)} for this place with your dates">${H.esc(b.label)} ↗</a></div></div>`; }).join('');
   const save=b=>{ const p=L[+b.dataset.live];
     const SL=H.list('shortlist');
     SL.push({id:Date.now(),city:S.city,name:p.name,site:p.source||'Live price',price:Math.round(p.tot),rating:p.rating?Math.min(10,+(p.rating*2).toFixed(1)):null,

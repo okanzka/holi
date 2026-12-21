@@ -128,11 +128,20 @@ const STAYS = {
     }
     return list;
   },
-  /* -> {site,url}: the site that gave the cheapest price (Booking.com if unknown), searched for this place with the dates filled in */
+  /* -> {site,url,label}: where to book this place, with the dates filled in:
+     its own Booking.com page when Google gave one; else the site that gave the cheapest price, searched for the place;
+     else (no source, or a site with no search link here) the place on Google Hotels, where every site's offer shows.
+     A guess on Booking.com could find nothing, or another place with a similar name. */
   book(p,o){
+    const place=[p.name,o.city].filter(Boolean).join(', ');
+    if(/^https:\/\/(www\.)?booking\.com\/hotel\//i.test(String(p.link||'')))
+      return {site:'Booking.com',label:'Book on Booking.com',url:String(p.link).split(/[?#]/)[0]+'?'+new URLSearchParams({checkin:o.ci,checkout:o.co,
+        group_adults:o.adults||1,group_children:o.children||0,no_rooms:o.rooms||1})};
     const src=String(p.source||'').toLowerCase().replace(/\.com$|\s.*$/,'');
-    const s=HOTEL_SITES.find(x=>src&&x.name.toLowerCase().replace(/\.com$|\s.*$/,'')===src&&x.name!=='Google Hotels')||HOTEL_SITES[0];
-    return {site:s.name,url:s.url({...o,city:[p.name,o.city].filter(Boolean).join(', '),stars:''})};
+    const s=HOTEL_SITES.find(x=>src&&x.name.toLowerCase().replace(/\.com$|\s.*$/,'')===src&&x.name!=='Google Hotels');
+    if(s) return {site:s.name,label:'Book on '+s.name,url:s.url({...o,city:place,stars:''})};
+    return {site:'Google Hotels',label:'Compare on Google Hotels',
+      url:'https://www.google.com/travel/search?q='+encodeURIComponent(`${place} ${o.ci} to ${o.co} ${o.adults||1} adults`)};
   },
   /* hotels page: every kind of place, cheapest first; a max per night drops the priced places above it */
   live(props,nights,budget){
@@ -153,7 +162,7 @@ const STAYS = {
     if(p.stars) facts.push('★'.repeat(Math.min(5,p.stars)));
     facts.push(p.rating?`⭐ ${(+p.rating).toFixed(1)}${p.reviews?` (${(+p.reviews).toLocaleString('en-US')} reviews)`:''}`:'no rating yet');
     if(p.locationRating) facts.push(`Location ${p.locationRating} / 5`);
-    const ll=this.ll(p), link=/^https?:\/\//i.test(String(p.link||''))?p.link:null;
+    const ll=this.ll(p), link=/^https?:\/\//i.test(String(p.link||''))&&!/booking\.com\/hotel\//i.test(p.link)?p.link:null;   // a Booking.com page is where Book goes
     return { photos:[...new Set(big)], facts,
       prices:(p.prices||[]).filter(x=>x&&x.source&&x.night>0).sort((a,b)=>a.night-b.night),
       map:ll?'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(ll.join(',')):null,
@@ -183,7 +192,7 @@ const STAYS = {
         <div class="row pd-actions">${o.action?`<button type="button" class="btn ghost sm" data-act>${esc(o.action.label)}</button>`:''}
           ${d.map?`<a class="btn ghost sm" href="${esc(d.map)}" target="_blank" rel="noopener">🗺️ Map ↗</a>`:''}
           ${d.page?`<a class="btn ghost sm" href="${esc(d.page.url)}" target="_blank" rel="noopener">${esc(d.page.label)} ↗</a>`:''}
-          ${o.book?`<a class="btn primary sm" href="${esc(o.book.url)}" target="_blank" rel="noopener">Book on ${esc(o.book.site)} ↗</a>`:''}</div>
+          ${o.book?`<a class="btn primary sm" href="${esc(o.book.url)}" target="_blank" rel="noopener">${esc(o.book.label)} ↗</a>`:''}</div>
       </div>`;
     const track=dlg.querySelector('.pd-track'), count=dlg.querySelector('.pd-count');
     if(track){
@@ -365,15 +374,18 @@ function drawSuggestions(grid,c,P,choose,list,full,ctr){
     +(more>0?`<div style="grid-column:1/-1;text-align:center"><button type="button" class="btn ghost sm" data-more>Show ${more} more place${more>1?'s':''}</button></div>`:'');
   const mb=grid.querySelector('[data-more]'); if(mb) mb.onclick=()=>drawSuggestions(grid,c,P,choose,full,full,ctr);
   // the photo or the name opens the place window: all photos and details; Choose there is the card's Choose
+  const bo={city:c.city,ci:c.ci,co:c.co,adults:P.adults||1,children:P.children||0,rooms:1};
   grid.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{ const i=+b.dataset.open, h=list[i];
-    STAYS.open(h,{nights:c.nights,cur,book:STAYS.book(h,{city:c.city,ci:c.ci,co:c.co,adults:P.adults||1,children:P.children||0,rooms:1}),
+    STAYS.open(h,{nights:c.nights,cur,book:STAYS.book(h,bo),
       action:h.noPrice?null:{label:'Choose this place',run:()=>grid.querySelector(`[data-i="${i}"]`).click()}}); });
   drawStayMap(grid.parentNode.querySelector('#stMap'),grid,list,c,P,mid,!!ctr);
   grid.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{ const i=+b.dataset.i, h=list[i];
     let total=h.tot;
     if(h.noPrice){ const inp=grid.querySelector(`[data-p="${i}"]`); total=parseFloat(inp.value);
       if(!(total>=0)){ H.toast('Enter the total price you found first'); inp.focus(); return; } }
-    choose({name:h.name,total:Math.round(total),link:h.link||'',rating:h.rating,hostel:h.hostel,image:h.image}); });
+    // where to book it later: the place's own site, else the same place Book opens (never a Booking.com name guess)
+    const link=h.link&&!/booking\.com\/hotel\//i.test(h.link)?h.link:STAYS.book(h,bo).url;
+    choose({name:h.name,total:Math.round(total),link,rating:h.rating,hostel:h.hostel,image:h.image}); });
 }
 
 /* one map with every suggestion as a price pin (per night) and the centre; a pin click shows its card */

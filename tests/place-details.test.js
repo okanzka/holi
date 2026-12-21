@@ -87,6 +87,9 @@ test('the details window: big photos, facts, other sites, map and the place page
   assert.equal(x.map, null);
   assert.deepStrictEqual({ ...x.page }, { label: 'Reviews on Tripadvisor', url: 'https://www.tripadvisor.com/Hotel_Review-x.html' });
 
+  // a Booking.com page is where Book goes: not also shown as "Hotel website"
+  assert.equal(STAYS.details({ name: 'W', link: 'https://www.booking.com/hotel/cz/sauna-central.en-gb.html?aid=1' }).page, null);
+
   const none = STAYS.details({ name: 'Bare', link: 'javascript:alert(1)', photos: ['javascript:alert(1)', 'http://plain.example/a.jpg'] });
   assert.deepStrictEqual(Array.from(none.photos), []);                                  // only https photos
   assert.equal(none.page, null);                                                        // and only http(s) links
