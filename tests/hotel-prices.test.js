@@ -49,6 +49,23 @@ test('Google list: "cheapest on" names the site of the lowest price, or none', a
   delete process.env.SERPAPI_KEY;
 });
 
+/* Portugal, Feb 2027: Faro's "typical night" €42 came from 6 hostels, Lisbon's €95 from 5 hotels: Faro got 🏆 for hostel beds */
+test('a country\'s cities are compared on hotels only, rated 3.5 or more, and say when they were asked', async () => {
+  const { hotelCountry } = require('../server.js');
+  const asked = [];
+  const search = async p => { asked.push(p.get('kind'));
+    return { status: 200, body: JSON.stringify({ ok: true, at: 1000 + asked.length, properties: [{ night: 40, rating: 3.2 }, { night: 90, rating: 4 }, { night: 100, rating: null }, { night: 110, rating: 4.5 }] }) }; };
+  const r = JSON.parse((await hotelCountry(new URLSearchParams({ q: 'Portugal', ci: '2027-02-10', co: '2027-02-13' }), search)).body);
+  assert.ok(asked.length && asked.every(k => k === 'hotel'), String(asked));
+  assert.deepStrictEqual([r.cities[0].cheapest, r.cities[0].typical], [90, 100]);   // the 3.2-rated €40 is left out, as in the city list
+  assert.equal(r.at, 1001);                                                          // the oldest city's time
+  global.fetch = async url => { const u = new URL(String(url));
+    if (u.pathname === '/api/list') return json({ error: null, result: { list: [{ name: 'Bunk', key: 'h1', accommodation_type: 'Hostel' }, { name: 'Inn', key: 'h2', accommodation_type: 'Hotel' }] } });
+    return json({ error: null, result: { rates: [{ name: 'Booking.com', rate: 50 }] } }); };
+  const f = JSON.parse((await hotelFree(new URLSearchParams({ q: 'Porto', ci: '2027-02-10', co: '2027-02-12', kind: 'hotel', currency: 'EUR' }))).body);
+  assert.deepStrictEqual(f.properties.map(p => p.name), ['Inn']);
+});
+
 test('free source: the price is the cheapest on a site Book can open; the others stay in the list', async () => {
   global.fetch = async url => { const u = new URL(String(url));
     if (u.pathname === '/api/list') return json({ error: null, result: { list: [{ name: 'Casa', key: 'k1', accommodation_type: 'Hotel', url: 'https://www.tripadvisor.com/Hotel_Review-g1-d1-Reviews-Casa-Lisbon.html' },

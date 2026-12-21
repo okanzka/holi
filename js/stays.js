@@ -50,20 +50,23 @@ const STAYS = {
     try{ const d=(await NET.json('/tp/health',{},5000)).data||{}; this._svc=(d.hotels||d.freeHotels)?{serp:!!d.hotels,free:!!d.freeHotels}:false; }catch(e){ this._svc=false; }
     return this._svc;
   },
+  /* -> the places, with list.at: when their prices were asked (the server's time, so a server copy does not look newer than it is).
+     Kept for an hour from then, like flight prices: 6 h on the server + 6 h here once showed 12-hour-old prices as live. */
   async search(c,adults,cur){
     const ck='stays2:'+[c.city,c.ci,c.co,adults,cur].join('|'), hit=H.load(ck,null);
-    if(hit&&Date.now()-hit.t<6*3600e3) return hit.list;               // save the free search quota
-    const svc=(await this.available())||{};
+    if(hit&&Date.now()-hit.t<3600e3) return Object.assign(hit.list,{at:hit.t});
+    const svc=(await this.available())||{}, ats=[];
     const ask=(path,q)=>NET.json(path+'?'+new URLSearchParams({q,ci:c.ci,co:c.co,adults,currency:cur}),{},60000)
-      .then(r=>{ const j=r.data||{}; if(!r.ok||!j.ok) throw new Error(j.error||'Hotel search failed'); return j.properties||[]; });
+      .then(r=>{ const j=r.data||{}; if(!r.ok||!j.ok) throw new Error(j.error||'Hotel search failed'); ats.push(+j.at||Date.now()); return j.properties||[]; });
     const res=await Promise.allSettled([svc.serp?ask('/hotels/search',`hostels and hotels in ${c.city}`):Promise.reject(new Error('Hotel search is not set up')),
       svc.free?ask('/hotels/free',c.city):Promise.reject(new Error('Hotel search is not set up'))]);
     const ok=res.filter(r=>r.status==='fulfilled');
     if(!ok.length) throw res[0].reason;                                 // one source failing is fine, both is an error
     const list=this.merge(...ok.map(r=>r.value));
     if(svc.serp&&document.body) QUOTA.refresh();   // one Google Hotels search came off the month
-    if(ok.length===res.length||list.length) H.save(ck,{t:Date.now(),list});
-    return list;
+    const at=Math.min(...ats);                                          // the older of the two sources
+    if(ok.length===res.length||list.length) H.save(ck,{t:at,list});
+    return Object.assign(list,{at});
   },
   /* one list from several sources: the same place is kept once, with the cheaper source's price — and that source's site and way to book,
      never another's (a Google €70 once showed as "cheapest on Booking.com", where it cost €85) — and whatever details either source has */

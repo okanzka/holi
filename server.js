@@ -66,7 +66,9 @@ async function tpGet(apiPath, search){                                    // api
   }
 }
 
-/* Google Hotels through SerpApi: one search per city and date range, cached for 6 hours to save the free quota */
+/* Google Hotels through SerpApi: one search per city and date range, cached for 1 hour (SerpApi itself keeps a search that long for free).
+   Hotel prices are kept no longer than flight prices: 6 hours here and 6 more in the browser showed 12-hour-old prices as live. */
+const HOTEL_TTL = 3600 * 1000;
 const hotelCache = new Map();
 async function hotelSearch(q){                                           // q: URLSearchParams with q, ci, co, adults, currency
   const key = serpKey();
@@ -77,7 +79,7 @@ async function hotelSearch(q){                                           // q: U
   if (!isDate(p.get('check_in_date')) || !isDate(p.get('check_out_date')) || !p.get('q'))
     return out(400, { error: 'q, ci and co are required' });
   const ck = p.toString(), hit = hotelCache.get(ck);
-  if (hit && Date.now() - hit.t < 6 * 3600 * 1000) return out(200, hit.body);
+  if (hit && Date.now() - hit.t < HOTEL_TTL) return out(200, hit.body);
   p.set('api_key', key);
   try {
     const r = await fetch('https://serpapi.com/search.json?' + p, { signal: AbortSignal.timeout(25000) });
@@ -99,14 +101,14 @@ async function hotelSearch(q){                                           // q: U
         prices: prices.slice(0, 4),
         nearby: (h.nearby_places || []).filter(n => n && n.name).slice(0, 3)
           .map(n => { const t = (n.transportations || [])[0]; return { name: n.name, how: t ? [t.type, t.duration].filter(Boolean).join(' ') : '' }; }) }; });
-    const body = JSON.stringify({ ok: true, properties: props });
+    const body = JSON.stringify({ ok: true, at: Date.now(), properties: props });   // at: when the prices were asked
     hotelCache.set(ck, { t: Date.now(), body });
     return out(200, body);
   } catch (e) { return out(502, { error: 'SerpApi unreachable: ' + e.message }); }
 }
 
 /* Free hotel and hostel prices, no key needed: Wikidata turns the city name into its TripAdvisor place id,
-   Xotelo lists the places there and gives each one's nightly rate on the booking sites. Cached for 6 hours. */
+   Xotelo lists the places there and gives each one's nightly rate on the booking sites. Cached for 1 hour (HOTEL_TTL). */
 const freeCache = new Map(), freePlace = new Map();
 const XO_CUR = ['USD', 'GBP', 'EUR', 'CAD', 'CHF', 'AUD', 'JPY', 'CNY', 'INR', 'THB', 'BRL', 'HKD', 'RUB', 'BZD'];
 const BOOKABLE = /^(booking|agoda|hotels|expedia)(\.com)?$/i;                // sites whose search Book opens (HOTEL_SITES in js/common.js)
@@ -167,8 +169,9 @@ async function hotelFree(q){                                             // q: U
   if (!city || !isDate(ci) || !isDate(co) || co <= ci) return out(400, { error: 'q, ci and co are required; co must be after ci' });
   const empty = out(200, { ok: true, properties: [] });
   if (!XO_CUR.includes(cur)) return empty;                                // this source has no prices in that currency
-  const ck = [city.toLowerCase(), ci, co, adults, cur, limit].join('|'), hit = freeCache.get(ck);
-  if (hit && Date.now() - hit.t < 6 * 3600 * 1000) return out(200, hit.body);
+  const hotelsOnly = q.get('kind') === 'hotel';                           // a country's cities are compared on hotels, not hostel beds
+  const ck = [city.toLowerCase(), ci, co, adults, cur, limit, hotelsOnly ? 'h' : ''].join('|'), hit = freeCache.get(ck);
+  if (hit && Date.now() - hit.t < HOTEL_TTL) return out(200, hit.body);
   try {
     const place = await tripadvisorPlace(city);
     if (!place) return empty;
@@ -179,7 +182,7 @@ async function hotelFree(q){                                             // q: U
     if (!place.checked && !(l.result.list || []).slice(0, 3).some(h => plain(String(h.url).split('-Reviews-')[1] || '').includes(plain(city)))) return empty;
     // every hostel on the list (they are few) and the best-value hotels: `limit` (18) rate lookups at most
     const all = l.result.list || [], isHostel = h => /hostel/i.test(h.accommodation_type || '');
-    const picked = [...all.filter(isHostel).slice(0, 8), ...all.filter(h => !isHostel(h))].slice(0, limit);
+    const picked = (hotelsOnly ? all.filter(h => !isHostel(h)) : [...all.filter(isHostel).slice(0, 8), ...all.filter(h => !isHostel(h))]).slice(0, limit);
     const nights = Math.round((Date.parse(co) - Date.parse(ci)) / 864e5);
     const props = [];
     for (let i = 0; i < picked.length; i += 9) props.push(...await Promise.all(picked.slice(i, i + 9).map(async h => {
@@ -199,7 +202,7 @@ async function hotelFree(q){                                             // q: U
         gps: h.geo || null, amenities: [], source: best ? best.name : null,
         prices: rates.filter(x => x.source).sort((a, b) => a.night - b.night).slice(0, 4) };
     })));
-    const body = JSON.stringify({ ok: true, properties: props });
+    const body = JSON.stringify({ ok: true, at: Date.now(), properties: props });   // at: when the prices were asked
     freeCache.set(ck, { t: Date.now(), body });
     return out(200, body);
   } catch (e) { return out(502, { error: 'Free hotel search unreachable: ' + e.message }); }
@@ -256,17 +259,19 @@ async function hotelCountry(q, search = hotelFree){
   if (!isDate(ci) || !isDate(co) || co <= ci) return out(400, { error: 'ci and co are required; co must be after ci' });
   const c = countryCities((q.get('q') || '').slice(0, 80));
   if (!c) return out(200, { ok: true, country: null, cities: [] });
-  const cities = [];
+  const cities = [], ats = [];
   for (let i = 0; i < c.cities.length; i += 3) cities.push(...await Promise.all(c.cities.slice(i, i + 3).map(async city => {
     const p = new URLSearchParams(q); p.set('q', city); p.set('limit', '6');   // 6 rate look-ups a city keeps a whole country quick
+    p.set('kind', 'hotel');                                               // the same kind of place in every city (hostel beds made Faro "cheapest")
     let n = [];
-    try { const r = await search(p); if (r.status === 200) n = (JSON.parse(r.body).properties || []).map(x => x.night).filter(x => x > 0).sort((a, b) => a - b); }
+    try { const r = await search(p); if (r.status === 200) { const j = JSON.parse(r.body); if (j.at) ats.push(j.at);
+      n = (j.properties || []).filter(x => x.rating == null || x.rating >= 3.5).map(x => x.night).filter(x => x > 0).sort((a, b) => a - b); } }   // the city list's 3.5 cut
     catch (e) {}                                                          // one city failing still shows the others
     const m = n.length >> 1;
     return { city, cheapest: n.length ? n[0] : null, typical: n.length ? Math.round(n.length % 2 ? n[m] : (n[m - 1] + n[m]) / 2) : null, priced: n.length };
   })));
   cities.sort((a, b) => (a.typical == null) - (b.typical == null) || a.typical - b.typical);
-  return out(200, { ok: true, country: c.country, cities });
+  return out(200, { ok: true, country: c.country, cities, at: ats.length ? Math.min(...ats) : Date.now() });
 }
 
 /* Live fares for every airline (Google Flights through SerpApi): one search per date pair, cached for an hour */

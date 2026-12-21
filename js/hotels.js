@@ -75,9 +75,10 @@ function showDetail(c){
 
 /* live places for the exact dates, from the same hotel search the stay planner uses */
 const live={key:'',list:null,country:null,loading:false,error:''};
+const fresh=()=>live.loading||(live.list||live.country)&&Date.now()-(live.at||0)<3600e3;   // an open tab does not show hours-old prices
 async function liveSearch(){
   if(!S.city||S.co<=S.ci){ live.key=''; renderLive(); return; }
-  const key=[S.city.toLowerCase(),S.ci,S.co,S.adults].join('|'); if(key===live.key&&(live.list||live.loading)) return renderLive();
+  const key=[S.city.toLowerCase(),S.ci,S.co,S.adults].join('|'); if(key===live.key&&fresh()) return renderLive();
   Object.assign(live,{key,list:null,country:null,loading:true,error:''}); renderLive();
   let list=null, country=null, error='';
   try{ if(!(await STAYS.available())) throw new Error('Hotel search needs the local server (start.bat)');
@@ -88,13 +89,16 @@ async function liveSearch(){
     if(!country) list=await STAYS.search({city:S.city,ci:S.ci,co:S.co},adults,cur); }
   catch(e){ error=e.message||'Hotel search failed'; }
   if(live.key!==key) return;                                            // a newer search started meanwhile
-  Object.assign(live,{list,country,error,loading:false}); renderLive();
+  Object.assign(live,{list,country,error,loading:false,at:list&&list.at||(country&&+country.at)||Date.now()}); renderLive();
 }
 function renderLive(){
   const box=$('#live'), n=H.diff(H.parse(S.ci),H.parse(S.co)), cur=H.trip().currency;
   $('#liveMap').classList.add('hidden');                                // shown again below, only for a list of places
   if(!live.key){ box.innerHTML=''; return; }
-  $('#liveSub').textContent=`${S.city} · ${H.nice(H.parse(S.ci))} – ${H.nice(H.parse(S.co))} (${n} night${n>1?'s':''})${S.budget?` · up to ${H.money(+S.budget,cur)} / night`:''}`;
+  // the sources price adults in one room (at most 9): Book shows the price for the rooms and children asked
+  const a=Math.min(9,S.adults||1), room=S.children>0||S.rooms>1||S.adults>9?` · prices for ${a} adult${a>1?'s':''} in one room, Book shows yours`:'';
+  const when=!live.loading&&live.at?` · prices checked ${new Date(live.at).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}`:'';
+  $('#liveSub').textContent=`${S.city} · ${H.nice(H.parse(S.ci))} – ${H.nice(H.parse(S.co))} (${n} night${n>1?'s':''})${S.budget?` · up to ${H.money(+S.budget,cur)} / night`:''}${room}${when}`;
   if(live.loading){ box.innerHTML='<div class="loading">Checking hotels and hostels… this can take up to a minute.</div>'; return; }
   if(live.error){ box.innerHTML=`<div class="empty">${H.esc(live.error)}. Use the sites in "Stay options" below instead.</div>`; return; }
   if(live.country) return renderCountry(box,n,cur);
@@ -128,12 +132,12 @@ function renderLive(){
 /* a country was typed: its cities side by side, so the cheapest one can be picked and searched */
 function renderCountry(box,n,cur){
   const C=live.country.cities;
-  $('#liveSub').textContent=`Cities in ${live.country.country}, cheapest typical night first · ${H.nice(H.parse(S.ci))} – ${H.nice(H.parse(S.co))} (${n} night${n>1?'s':''})`;
+  $('#liveSub').textContent=`Cities in ${live.country.country}, cheapest typical hotel night first · ${H.nice(H.parse(S.ci))} – ${H.nice(H.parse(S.co))} (${n} night${n>1?'s':''})${live.at?` · prices checked ${new Date(live.at).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}`:''}`;
   box.innerHTML=C.map((c,i)=>{ const over=S.budget&&c.cheapest>+S.budget;
     return `<div class="item${i===0&&c.typical!=null?' best':''}"><div>
       <div class="t">${i===0&&c.typical!=null?'🏆 ':'📍 '}${H.esc(c.city)}${over?'<span class="stay-pill" style="background:var(--r-bg);color:var(--r-fg)">over budget</span>':''}</div>
       <div class="s">${c.priced?`${c.priced} place${c.priced>1?'s':''} checked`:'no prices for these dates'}</div></div>
-      <div class="row">${c.typical==null?'':`<div><div class="amt">${H.money(c.typical,cur)}<span class="hint"> /night typical</span></div><div class="hint">from ${H.money(c.cheapest,cur)}</div></div>`}
+      <div class="row">${c.typical==null?'':`<div><div class="amt">${H.money(c.typical,cur)}<span class="hint"> /night, typical hotel</span></div><div class="hint">from ${H.money(c.cheapest,cur)}</div></div>`}
       <button class="btn primary sm" data-city="${H.esc(c.city)}" aria-label="See stays in ${H.esc(c.city)}">See stays</button></div></div>`; }).join('');
   box.querySelectorAll('[data-city]').forEach(b=>b.onclick=()=>{ S.city=b.dataset.city; $('#f').city.value=S.city; save(); selected=null; render(); liveSearch();
     $('#live').scrollIntoView({behavior:'smooth',block:'nearest'}); });
