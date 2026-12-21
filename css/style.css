@@ -597,6 +597,10 @@ html[data-theme="dark"] .cal-sum{box-shadow:0 0 0 1px rgba(255,255,255,.08)}
 .chip:active{transform:scale(.95)}
 .chip small{color:var(--muted);font-weight:600}
 .chip.on{background:var(--accent-tint);box-shadow:inset 0 0 0 1.5px var(--ocean)}
+/* Travel ideas: when to travel (quick choices, own dates) */
+.idea-when{margin:14px 0 0}
+.idea-dates .row{margin-top:12px;align-items:flex-start}
+.idea-dates label.f{flex:1 1 150px;max-width:240px}
 
 /* ---------- stay planner ---------- */
 #stayWizard{box-shadow:var(--shadow),0 0 0 2px var(--accent-tint)}

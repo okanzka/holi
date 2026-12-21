@@ -38,14 +38,23 @@
 <header class="hero small photo"><div class="wrap">
   <span class="eyebrow">✨ Travel ideas</span>
   <h1>Where to go <em>next</em></h1>
-  <p class="lead">The 6 best round trips from home in the next 30 days, cheapest first and one country at a time.</p>
+  <p class="lead">The 6 best round trips from home in the days you choose, cheapest first and one country at a time.</p>
 </div></header>
 
 <main class="wrap lift">
   <section class="card">
     <h2><span class="ico">🛫</span>Flying from</h2>
     <p class="sub" id="ideaInfo">&nbsp;</p>
-    <form id="ideaFrom" class="row idea-from" autocomplete="off"><label class="f w-place">From<input name="from" data-ac placeholder="City or airport, e.g. Nürnberg" maxlength="80"></label><button class="btn primary sm">Find ideas</button></form>
+    <form id="ideaFrom" class="idea-from" autocomplete="off" novalidate>
+      <div class="row"><label class="f w-place">From<input name="from" data-ac placeholder="City or airport, e.g. Nürnberg" maxlength="80"></label><button class="btn primary sm">Find ideas</button></div>
+      <div class="al-chips idea-when" role="group" aria-label="When to travel"><span class="al-lbl">When</span>
+        <button type="button" class="chip" data-when="30" title="Leave tomorrow or later, back within 30 days, 2–7 nights">Next 30 days</button>
+        <button type="button" class="chip" data-when="7" title="Leave and come back within the next 7 days">Next 7 days</button>
+        <button type="button" class="chip" data-when="7-15" title="Leave and come back between day 7 and day 15 from today">In 7–15 days</button>
+        <button type="button" class="chip" data-when="15-30" title="Leave and come back between day 15 and day 30 from today">In 15–30 days</button>
+        <button type="button" class="chip" data-when="dates" title="Any round trip inside your own dates, whatever the day or length">📅 Pick dates</button></div>
+      <div class="idea-dates" hidden><div class="row"><label class="f">Leave from<input type="date" name="start"></label><label class="f">Back by<input type="date" name="end"></label></div></div>
+    </form>
   </section>
   <section class="card" style="margin-top:20px">
     <h2><span class="ico">🔥</span>Top 6 deals</h2>

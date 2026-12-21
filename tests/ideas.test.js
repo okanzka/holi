@@ -38,8 +38,75 @@ test('one-way, too short, too long and broken fares are skipped; cheapest per ci
 test('the window covers the next 30 days and See flights opens that trip', () => {
   const { IDEAS } = load('airports.js', 'common.js', 'ideas.js');
   assert.deepStrictEqual({ ...IDEAS.window(new Date(2026, 11, 12)) },
-    { outFrom: '2026-12-13', outTo: '2027-01-09', inFrom: '2026-12-15', inTo: '2027-01-11' });
+    { outFrom: '2026-12-13', outTo: '2027-01-09', inFrom: '2026-12-15', inTo: '2027-01-11', minN: 2, maxN: 7 });
   assert.equal(IDEAS.flightsUrl(deal('RAK', 70)), 'index.html?from=NUE&to=RAK&start=2026-12-20&end=2026-12-24&trip=rt');
+});
+
+test('the quick choices: leave and be back within days 1–7, 7–15 or 15–30, any trip length', () => {
+  const { IDEAS } = load('airports.js', 'common.js', 'ideas.js');
+  const t = new Date(2026, 11, 12), w = k => ({ ...IDEAS.window(t, { k }) });
+  assert.deepStrictEqual(w('7'), { outFrom: '2026-12-13', outTo: '2026-12-18', inFrom: '2026-12-14', inTo: '2026-12-19', minN: 1, maxN: 6 });
+  assert.deepStrictEqual(w('7-15'), { outFrom: '2026-12-19', outTo: '2026-12-26', inFrom: '2026-12-20', inTo: '2026-12-27', minN: 1, maxN: 8 });
+  assert.deepStrictEqual(w('15-30'), { outFrom: '2026-12-27', outTo: '2027-01-10', inFrom: '2026-12-28', inTo: '2027-01-11', minN: 1, maxN: 15 });
+  assert.deepStrictEqual(w('30'), { ...IDEAS.window(t) });                              // the default: as before
+  assert.deepStrictEqual(w('nonsense'), { ...IDEAS.window(t) });
+});
+
+test('own dates 20–30 Dec: any round trip inside them, whatever the day or length', () => {
+  const { IDEAS } = load('airports.js', 'common.js', 'ideas.js');
+  const w = IDEAS.window(new Date(2026, 11, 12), { k: 'dates', start: '2026-12-20', end: '2026-12-30' });
+  assert.deepStrictEqual({ ...w }, { outFrom: '2026-12-20', outTo: '2026-12-29', inFrom: '2026-12-21', inTo: '2026-12-30', minN: 1, maxN: 10 });
+  const list = IDEAS.pick([
+    deal('FCO', 20, '2026-12-20', '2026-12-21'),               // 1 night: kept
+    deal('ATH', 30, '2026-12-21', '2026-12-30'),               // 9 nights, back on the last day: kept
+    deal('LIS', 10, '2026-12-25', '2026-12-31'),               // back after the window
+    deal('BCN', 10, '2026-12-19', '2026-12-24'),               // leaves before the window
+  ], 'NUE', w);
+  assert.deepStrictEqual(Array.from(list, d => d.dest), ['FCO', 'ATH']);
+  assert.deepStrictEqual(Array.from(list, d => d.nights), [1, 9]);
+});
+
+test('own dates are checked; old ones move up to tomorrow or fall back to the next 30 days', () => {
+  const { IDEAS } = load('airports.js', 'common.js', 'ideas.js');
+  const t = new Date(2026, 11, 12), chk = (s, e) => IDEAS.checkDates(s, e, t);
+  assert.equal(chk('2026-12-20', '2026-12-30'), '');
+  assert.equal(chk('2026-12-13', '2027-01-12'), '');                                    // 30 nights: the most
+  assert.match(chk('', '2026-12-30'), /both dates/i);
+  assert.match(chk('2026-12-12', '2026-12-20'), /tomorrow/i);                            // today is too late to fly
+  assert.match(chk('2026-12-20', '2026-12-20'), /after/i);
+  assert.match(chk('2026-12-20', '2026-12-18'), /after/i);
+  assert.match(chk('2026-12-13', '2027-01-13'), /30 days/i);
+  assert.match(chk('2027-12-10', '2027-12-15'), /within a year/i);
+  // saved dates that are partly past: leave from tomorrow on
+  assert.equal(IDEAS.window(t, { k: 'dates', start: '2026-12-01', end: '2026-12-20' }).outFrom, '2026-12-13');
+  // wholly past or broken: the default 30 days
+  for (const bad of [{ k: 'dates', start: '2026-12-01', end: '2026-12-13' }, { k: 'dates', start: 'x', end: '' }, { k: 'dates' }])
+    assert.deepStrictEqual({ ...IDEAS.window(t, bad) }, { ...IDEAS.window(t) });
+});
+
+test('the choice is remembered; a broken saved choice gives the next 30 days', () => {
+  const m = new Map(), localStorage = { getItem: k => m.has(k) ? m.get(k) : null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) };
+  const { IDEAS } = load('airports.js', 'common.js', 'ideas.js', { localStorage });
+  assert.deepStrictEqual({ ...IDEAS.when() }, { k: '30' });
+  IDEAS.setWhen({ k: '7-15' }); assert.deepStrictEqual({ ...IDEAS.when() }, { k: '7-15' });
+  IDEAS.setWhen({ k: 'dates', start: '2026-12-20', end: '2026-12-30' });
+  assert.deepStrictEqual({ ...IDEAS.when() }, { k: 'dates', start: '2026-12-20', end: '2026-12-30' });
+  const t = new Date(2026, 11, 12);
+  assert.deepStrictEqual({ ...IDEAS.current(t) }, { k: 'dates', start: '2026-12-20', end: '2026-12-30' });
+  IDEAS.setWhen({ k: 'dates', start: '2026-12-01', end: '2026-12-20' });                // begun: from tomorrow
+  assert.deepStrictEqual({ ...IDEAS.current(t) }, { k: 'dates', start: '2026-12-13', end: '2026-12-20' });
+  IDEAS.setWhen({ k: 'dates', start: '2026-12-01', end: '2026-12-05' });                // over: the default
+  assert.deepStrictEqual({ ...IDEAS.current(t) }, { k: '30' });
+  m.set('heybe.ideas.when', '{"k":"weird"}'); assert.deepStrictEqual({ ...IDEAS.when() }, { k: '30' });
+  m.set('heybe.ideas.when', '{"k":"toString"}'); assert.deepStrictEqual({ ...IDEAS.when() }, { k: '30' });
+  m.set('heybe.ideas.when', 'not json'); assert.deepStrictEqual({ ...IDEAS.when() }, { k: '30' });
+});
+
+test('the info line names the chosen window', () => {
+  const { IDEAS } = load('airports.js', 'common.js', 'ideas.js');
+  const t = new Date(2026, 11, 12);
+  assert.match(IDEAS.describe(IDEAS.window(t)), /2–7 nights/);
+  assert.match(IDEAS.describe(IDEAS.window(t, { k: 'dates', start: '2026-12-20', end: '2026-12-30' })), /20 Dec.*30 Dec.*any length/);
 });
 
 test('the home airport defaults to Nürnberg', () => {

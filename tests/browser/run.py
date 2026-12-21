@@ -6,7 +6,7 @@
 Needs once:  pip install playwright  and  python -m playwright install chromium
 Starts its own server (server.js) on a free port and stops it at the end. Exit code 1 when a check fails.
 """
-import json, os, socket, subprocess, sys, time, urllib.request
+import datetime, json, os, socket, subprocess, sys, time, urllib.request
 from pathlib import Path
 
 try:
@@ -582,6 +582,31 @@ def users_found(browser, base):
     ctx.close()
 
 
+# Travel ideas: when to travel (quick choices and own dates)
+def ideas_when(browser, base):
+    ctx, page = new_page(browser, base, 320, height=700)
+    page.route('**/flights/explore**', lambda r: r.abort())   # no SerpApi searches from the checks
+    page.goto(f'{base}/ideas.html')
+    page.wait_for_selector('[data-when="30"].on')
+    check('ideas: "Next 30 days" is the default, own dates hidden', page.evaluate("document.querySelector('.idea-dates').hidden"))
+    page.click('[data-when="7-15"]')
+    check('ideas: a quick choice is pressed and remembered',
+          page.evaluate("document.querySelector('[data-when=\"7-15\"]').getAttribute('aria-pressed')==='true' && JSON.parse(localStorage.getItem('heybe.ideas.when')).k==='7-15'"))
+    page.click('[data-when="dates"]')
+    check('ideas: Pick dates shows the date fields', not page.evaluate("document.querySelector('.idea-dates').hidden"))
+    # a wrong pair of dates gets our message, not the browser's own form check
+    day = lambda n: (datetime.date.today() + datetime.timedelta(days=n)).isoformat()
+    page.fill('[name=start]', day(10))                                     # as a person does: the end's calendar now starts after it
+    page.evaluate(f"document.querySelector('[name=end]').value = '{day(8)}'")
+    page.click('#ideaFrom button.primary')
+    page.wait_for_timeout(200)
+    toast = page.evaluate("(document.querySelector('.toast') || {}).textContent || ''")
+    check('ideas: back before leaving says so', 'after' in toast, toast)
+    check('ideas @ 320: no sideways scroll with the date fields open', not page.evaluate('document.documentElement.scrollWidth > innerWidth + 1'))
+    check('ideas: no script errors', not page.errors, page.errors[:2])
+    ctx.close()
+
+
 def main():
     proc, base = start_server()
     try:
@@ -601,6 +626,7 @@ def main():
             route_tab(browser, base)
             nav_fits(browser, base)
             users_found(browser, base)
+            ideas_when(browser, base)
             if LIVE:
                 live_searches(browser, base)
             browser.close()
