@@ -62,13 +62,13 @@ test('FlixBus: an empty or broken answer gives no rides', () => {
 const leg = (o) => ({ mode: 'HIGHSPEED_RAIL', displayName: 'ICE 1162', from: { name: 'Nürnberg Hbf' }, to: { name: 'Berlin Hbf' },
   startTime: '2026-12-12T08:01:00Z', endTime: '2026-12-12T10:48:00Z', agencyName: 'DB Fernverkehr AG', agencyUrl: 'https://www.bahn.de', ...o });
 
-test('Transitous trips: walking left out, duration in minutes', () => {
+test('Transitous trips: walking left out, also from the times (the train\'s own times, as on the ticket)', () => {
   const { TRANSIT } = load('airports.js', 'common.js');
   const r = TRANSIT.parse({ itineraries: [
-    { startTime: '2026-12-12T07:55:00Z', endTime: '2026-12-12T10:48:00Z', duration: 10380, transfers: 0, legs: [{ mode: 'WALK' }, leg()] },
+    { startTime: '2026-12-12T07:55:00Z', endTime: '2026-12-12T10:52:00Z', duration: 10620, transfers: 0, legs: [{ mode: 'WALK' }, leg(), { mode: 'WALK' }] },
     { startTime: 'x', endTime: 'y', duration: 60, legs: [{ mode: 'WALK' }] } ] });
   assert.strictEqual(r.length, 1);
-  assert.strictEqual(r[0].mins, 173);
+  assert.deepStrictEqual([r[0].dep, r[0].arr, r[0].mins], ['2026-12-12T08:01:00Z', '2026-12-12T10:48:00Z', 167]);   // not 07:55 → 10:52
   assert.strictEqual(r[0].legs.length, 1);
   assert.strictEqual(r[0].legs[0].name, 'ICE 1162');
 });

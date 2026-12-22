@@ -1187,7 +1187,16 @@ const FLIX = {
   async cities(q,signal){
     if(!q||q.trim().length<2) return [];
     const r=await NET.json(`${this.base}/search/autocomplete/cities?`+new URLSearchParams({q:q.trim(),lang:'en',country:'de',flixbus_cities_only:'false'}),{signal},10000);
-    return (r.ok&&Array.isArray(r.data)?r.data:[]).slice(0,8).map(c=>({id:c.id,name:c.name,country:String(c.country||'').toUpperCase()}));
+    return (r.ok&&Array.isArray(r.data)?r.data:[]).slice(0,8).map(c=>({id:c.id,name:c.name,country:String(c.country||'').toUpperCase(),
+      lat:c.location&&c.location.lat,lon:c.location&&c.location.lon}));
+  },
+  /* the town of `list` nearest a station {lat, lon}, within km; null when none is that near.
+     "Frankfurt (Oder)" asked as "Frankfurt" got Frankfurt am Main's trains, 500 km away. No place to compare: the first. */
+  nearest(list,at,km=25){
+    if(!at||at.lat==null||at.lon==null) return list[0]||null;
+    const d=c=>c.lat==null?Infinity:111.2*Math.hypot(c.lat-at.lat,(c.lon-at.lon)*Math.cos(at.lat*Math.PI/180));
+    const best=list.reduce((a,c)=>!a||d(c)<d(a)?c:a,null);
+    return best&&d(best)<=km?best:null;
   },
   /* one day's rides, cheapest first (not the next night's: "after midnight rides" made a 01:15 bus the cheapest of the day before) */
   async search({from,to,date,adults,currency,signal}){
@@ -1268,14 +1277,32 @@ const TRANSIT = {
     if(!r.ok) throw new Error('Transitous '+r.status);
     return {trips:TRANSIT.parse(r.data),next:(r.data&&r.data.nextPageCursor)||null,from,to};
   },
-  /* {dep, arr (ISO), mins, transfers, legs:[{name, from, to, dep, arr, agency, url}]} — walks left out */
+  /* {dep, arr (ISO), mins, transfers, legs:[{name, from, to, dep, arr, agency, url}]} — walks left out, also from the times:
+     the first train's departure and the last one's arrival, as on the ticket (with the walks, ICE 08:36 showed as 08:33) */
   parse(d){
-    return ((d&&d.itineraries)||[]).map(it=>({dep:it.startTime,arr:it.endTime,mins:Math.round((it.duration||0)/60),transfers:it.transfers||0,
-      legs:(it.legs||[]).filter(l=>l.mode!=='WALK').map(l=>({name:l.displayName||l.routeShortName||l.tripShortName||l.mode,from:(l.from||{}).name||'',to:(l.to||{}).name||'',
-        fromAt:[(l.from||{}).lat,(l.from||{}).lon],toAt:[(l.to||{}).lat,(l.to||{}).lon],
-        dep:l.startTime,arr:l.endTime,agency:l.agencyName||'',url:l.agencyUrl||''}))})).filter(it=>it.legs.length);
+    return ((d&&d.itineraries)||[]).map(it=>{ const L=(it.legs||[]).filter(l=>l.mode!=='WALK'); if(!L.length) return null;
+      const dep=L[0].startTime||it.startTime, arr=L[L.length-1].endTime||it.endTime, ms=Date.parse(arr)-Date.parse(dep);
+      return {dep,arr,mins:ms>0?Math.round(ms/60000):Math.round((it.duration||0)/60),transfers:it.transfers||0,
+        legs:L.map(l=>({name:l.displayName||l.routeShortName||l.tripShortName||l.mode,from:(l.from||{}).name||'',to:(l.to||{}).name||'',
+          fromAt:[(l.from||{}).lat,(l.from||{}).lon],toAt:[(l.to||{}).lat,(l.to||{}).lon],
+          dep:l.startTime,arr:l.endTime,agency:l.agencyName||'',url:l.agencyUrl||''}))}; }).filter(Boolean);
   },
-  isDB:it=>it.legs.some(x=>/DB |Deutsche Bahn/i.test(x.agency)),
+  /* "Check price" on bahn.de only when DB sells the whole trip: not with a FlixTrain in it (DB does not sell those) */
+  isFlix:it=>it.legs.every(x=>/flix/i.test(x.agency)),
+  isDB:it=>it.legs.some(x=>/DB |Deutsche Bahn/i.test(x.agency))&&!it.legs.some(x=>/flix/i.test(x.agency)),
+  /* date + time at a station (its time zone tz) -> ISO; the phone's own zone when tz is unknown.
+     "8 Jan after 00:30" on a phone set to Istanbul time asked for 7 Jan 22:30 in Berlin. */
+  at(date,time,tz){
+    const [y,m,d]=date.split('-').map(Number), [h,mi]=String(time||'08:00').split(':').map(Number), want=Date.UTC(y,m-1,d,h,mi);
+    if(!tz) return new Date(y,m-1,d,h,mi).toISOString();
+    try{ const f=new Intl.DateTimeFormat('en-US',{timeZone:tz,hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
+      let t=want;
+      for(let i=0;i<2;i++){ const p=Object.fromEntries(f.formatToParts(new Date(t)).map(x=>[x.type,x.value]));
+        t+=want-Date.UTC(+p.year,p.month-1,+p.day,+p.hour,+p.minute); }
+      return new Date(t).toISOString(); }catch(e){ return new Date(y,m-1,d,h,mi).toISOString(); }
+  },
+  /* the day (YYYY-MM-DD) of a time at a station */
+  day(iso,tz){ try{ return new Date(iso).toLocaleDateString('sv-SE',{timeZone:tz||undefined}); }catch(e){ return String(iso).slice(0,10); } },
   /* where to buy, without waiting: the first operator's site (bahn.de for DB trips). dbLink() makes the filled-in bahn.de search. */
   bookUrl(it){
     const l=it.legs[0];
@@ -1293,13 +1320,15 @@ const TRANSIT = {
     for(const s of await this.dbStations()){ const d=Math.hypot(s[1]-lat,(s[2]-lon)*k); if(d<bd){ bd=d; best=s; } }
     return best&&{eva:best[0],name:best[3]};
   },
-  /* bahn.de search for this trip: both stations by DB number (names alone give an empty search) and the time in German time */
-  async dbLink(it){
+  /* bahn.de search for this trip: both stations by DB number (names alone give an empty search), the time in German time,
+     and the adults (r=, as in bahn.de's own links; without it bahn.de priced 1 adult, and Trip cost asks for everyone) */
+  async dbLink(it,adults=1){
     const [a,b]=await Promise.all([this.dbStation(it.legs[0].fromAt),this.dbStation(it.legs[it.legs.length-1].toAt)]);
     if(!a||!b) return this.bookUrl(it);
     const de=new Date(it.dep).toLocaleString('sv-SE',{timeZone:'Europe/Berlin'}).replace(' ','T');   // "2026-12-06T11:03:00"
     return 'https://www.bahn.de/buchung/fahrplan/suche#'+new URLSearchParams({sts:'true',so:a.name,zo:b.name,
-      soid:`A=1@O=${a.name}@L=${a.eva}@`,zoid:`A=1@O=${b.name}@L=${b.eva}@`,sot:'ST',zot:'ST',soei:a.eva,zoei:b.eva,hd:de,hza:'D',kl:'2'}).toString().replace(/\+/g,'%20');   // %20 like bahn.de's own links
+      soid:`A=1@O=${a.name}@L=${a.eva}@`,zoid:`A=1@O=${b.name}@L=${b.eva}@`,sot:'ST',zot:'ST',soei:a.eva,zoei:b.eva,hd:de,hza:'D',kl:'2',
+      r:`13:16:KLASSENLOS:${Math.max(1,Math.min(9,+adults||1))}`}).toString().replace(/\+/g,'%20');   // %20 like bahn.de's own links
   },
 };
 /* a text box with a list of places while typing, like the airport boxes (bus and train pages).

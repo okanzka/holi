@@ -18,7 +18,7 @@ A personal trip planner with a holiday look. Pick a week, say how flexible you a
   - **🔗 Share**: a ready Turkish message for WhatsApp, copy, or the phone's share sheet.
   - Each Flights tab keeps its own search.
 - **🚌 Buses:** live FlixBus prices, one way or round trip, cheapest day strip, Anywhere from your city.
-- **🚆 Trains:** timetables and changes across Europe (Transitous), live FlixTrain prices, *Check price* opens Deutsche Bahn with everything filled in.
+- **🚆 Trains:** timetables and changes across Europe (Transitous), live FlixTrain prices (also for Anywhere), *Check price* opens Deutsche Bahn with everything filled in.
 - **🏨 Hotels:** shifted stay dates, live places with prices on a map (each with a photo; a tap opens its window with up to 8 photos, the price on each site, rating, amenities, check-in times and what is nearby; **Book** opens the cheapest offer straight on its booking site), a country search that compares its cities, 7 hotel sites with your dates filled in, a shortlist, and the **🧾 trip cost** (stays + flights + buses and trains you added + anything else).
 - **Stay planner:** press 🏨 on any flight option. You go city by city with 12 or more hostel and hotel suggestions with real prices (Google Hotels via SerpApi, plus a free source that needs no key: Booking.com, Agoda, Trip.com and other rates through Xotelo) on a list and a map, pick one per city, get the total of stays + flights, and book everything one by one or at once.
 - **🎟️ Things to do:** the top 10 sights of every city in your trip (Wikidata, with OpenStreetMap as a fallback), with Wikipedia and Google Maps links.
