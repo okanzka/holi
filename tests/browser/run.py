@@ -582,6 +582,46 @@ def users_found(browser, base):
     ctx.close()
 
 
+# a tab left open (phone, home-screen app) must not show old prices as live: coming back after a while searches again
+def stale_tabs(browser, base):
+    day = "n => H.fmt(H.add(new Date(), n))"
+    later ="m => { const real = Date.now; Date.now = () => real() + m * 60e3; document.dispatchEvent(new Event('visibilitychange')); }"
+    place = lambda i, n: {'id': i, 'name': n, 'country': 'DE'}
+    ctx, page = new_page(browser, base, 390)
+    page.goto(base + '/bus.html')
+    d = page.evaluate(day, 20)
+    page.evaluate("b => { H.save('bus', b); }", {'from': place('a', 'Berlin'), 'to': place('b', 'Munich'), 'date': d, 'back': d, 'trip': 'ow', 'flex': 0, 'adults': 1})
+    page.reload()
+    page.evaluate("""() => { window.asked = 0; FLIX.search = async q => { window.asked++; return [{ dep: q.date + 'T08:00:00+01:00', arr: q.date + 'T15:00:00+01:00',
+      mins: 420, price: 30, cur: 'EUR', transfers: 0, seats: 9, modes: ['bus'], fromSt: 'A', toSt: 'B', url: 'https://x.test' }]; }; }""")
+    page.click('#f button[type=submit]')
+    page.wait_for_selector('#rides .deal')
+    n = page.evaluate('window.asked')
+    page.evaluate(later, 5); page.wait_for_timeout(400)
+    check('bus: back to the tab after 5 minutes: no new search', page.evaluate('window.asked') == n, page.evaluate('window.asked'))
+    page.evaluate(later, 11); page.wait_for_timeout(600)
+    check('bus: back to the tab after 11 minutes: the prices are asked again', page.evaluate('window.asked') > n, [n, page.evaluate('window.asked')])
+    check('stale tabs, buses: no script errors', not page.errors, page.errors[:2])
+    ctx.close()
+
+    ctx, page = new_page(browser, base, 390)
+    asked = []
+    page.route('**/hotels/**', lambda r: (asked.append(1), r.fulfill(json={'ok': True, 'at': int(time.time() * 1000), 'properties': [
+        {'name': 'Hotel Sol', 'type': 'Hotel', 'night': 40, 'total': 280, 'rating': 4.1, 'source': 'Booking.com'}]})))
+    page.goto(base + '/hotels.html')
+    page.fill('#f input[name=city]', 'Palma')
+    page.fill('#f input[name=ci]', page.evaluate(day, 20))
+    page.fill('#f input[name=co]', page.evaluate(day, 27))
+    page.click('#f button[type=submit]')
+    page.wait_for_selector('#live .item .amt')
+    check('hotels: the line above the places says when their prices were checked', 'prices checked' in page.inner_text('#liveSub'), page.inner_text('#liveSub'))
+    n = len(asked)
+    page.evaluate(later, 61); page.wait_for_timeout(800)
+    check('hotels: back to the tab after an hour: the prices are asked again', len(asked) > n, [n, len(asked)])
+    check('stale tabs, hotels: no script errors', not page.errors, page.errors[:2])
+    ctx.close()
+
+
 # Travel ideas: when to travel (quick choices and own dates)
 def ideas_when(browser, base):
     ctx, page = new_page(browser, base, 320, height=700)
@@ -668,6 +708,7 @@ def main():
             users_found(browser, base)
             ideas_when(browser, base)
             place_window(browser, base)
+            stale_tabs(browser, base)
             if LIVE:
                 live_searches(browser, base)
             browser.close()

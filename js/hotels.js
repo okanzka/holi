@@ -91,6 +91,9 @@ async function liveSearch(){
   if(live.key!==key) return;                                            // a newer search started meanwhile
   Object.assign(live,{list,country,error,loading:false,at:list&&list.at||(country&&+country.at)||Date.now()}); renderLive();
 }
+// a tab left open (phone, home-screen app): back after the prices are an hour old, they are asked again
+const again=()=>{ if(document.visibilityState!=='hidden'&&live.key&&(live.list||live.country)&&!fresh()) liveSearch(); };
+document.addEventListener('visibilitychange',again); window.addEventListener('pageshow',e=>{ if(e.persisted) again(); });
 function renderLive(){
   const box=$('#live'), n=H.diff(H.parse(S.ci),H.parse(S.co)), cur=H.trip().currency;
   $('#liveMap').classList.add('hidden');                                // shown again below, only for a list of places

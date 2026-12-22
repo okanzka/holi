@@ -3,7 +3,7 @@
 const $=s=>document.querySelector(s);
 const today=()=>H.fmt(new Date());
 const blank=()=>({rides:{},day:null});
-let st={out:blank(),back:blank(),key:'',loading:false}, anyKey='';
+let st={out:blank(),back:blank(),key:'',loading:false}, anyKey='', searchedAt=0;
 
 const S=()=>H.load('bus',{});
 const days=(date,flex)=>Array.from({length:2*flex+1},(_,i)=>H.fmt(H.add(H.parse(date),i-flex))).filter(d=>d>=today());
@@ -70,6 +70,7 @@ function renderSum(){
 async function searchRoute(){
   const s=S(); if(!s.from||!s.to||s.to.any) return;
   const rt=s.trip==='rt', key=JSON.stringify([s.from.id,s.to.id,s.date,rt?s.back:'',s.flex,s.adults,H.trip().currency]); if(key===st.key) return;
+  searchedAt=Date.now();
   const outDays=days(s.date,s.flex||0), backDays=rt?days(s.back,s.flex||0):[];
   st={out:{rides:{},day:outDays.includes(s.date)?s.date:outDays[0]},back:{rides:{},day:backDays.includes(s.back)?s.back:backDays[0]},key,loading:true};
   ['out',...(rt?['back']:[])].forEach(d=>{ renderDays(d); renderRides(d); }); renderSum();
@@ -90,7 +91,7 @@ async function searchRoute(){
 /* ---------- anywhere: FlixBus's popular places from this city, with live prices for the day(s) ---------- */
 async function searchAnywhere(go){
   const s=S(), rt=s.trip==='rt', key=JSON.stringify([s.from.id,s.date,rt?s.back:'',s.adults,H.trip().currency]); if(key===anyKey) return;
-  anyKey=key;
+  anyKey=key; searchedAt=Date.now();
   const box=$('#anyPicks'), cur=H.trip().currency;
   $('#anyTitle').textContent=`${placeName(s.from)} → anywhere by bus`;
   $('#anySub').textContent=`The cheapest places ${rt?'there and back':'to go'} from ${placeName(s.from)}, leaving ${H.nice(H.parse(s.date))}${rt?`, back ${H.nice(H.parse(s.back))}`:''}. Live prices${(s.adults||1)>1?` for all ${s.adults} passengers`:', per person'}.`;
@@ -153,6 +154,10 @@ document.addEventListener('DOMContentLoaded',()=>{
   /* from an Anywhere card: search that place with the same dates */
   function go(c){ to.set({id:c.id,name:c.name,country:c.country}); submit(); window.scrollTo({top:$('#routeBox').offsetTop-80,behavior:'smooth'}); }
   $('#f').onsubmit=e=>{ e.preventDefault(); st.key=''; anyKey=''; submit(); };
+  // a tab left open (phone, home-screen app) showed old fares as live: back after 10 minutes, the prices are asked again
+  const again=()=>{ if(document.visibilityState==='hidden'||!searchedAt||Date.now()-searchedAt<=10*60e3||!S().from) return;
+    searchedAt=Date.now(); st.key=''; anyKey=''; submit(); };
+  document.addEventListener('visibilitychange',again); window.addEventListener('pageshow',e=>{ if(e.persisted) again(); });
   $('#sort').onchange=()=>{ renderRides('out'); if(S().trip==='rt') renderRides('back'); };
   // ?from=Berlin&to=Munich&date=2026-12-12 (e.g. from a train-or-bus gap in My flights)
   if(qp.get('from')&&qp.get('to')){ $('#from').value=qp.get('from'); $('#to').value=qp.get('to'); $('#from').place=null; $('#to').place=null;

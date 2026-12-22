@@ -3,7 +3,7 @@
 const $=s=>document.querySelector(s);
 const today=()=>H.fmt(new Date());
 const S=()=>H.load('train',{});
-let st={out:{trips:[],next:null,key:''},back:{trips:[],next:null,key:''}}, anyKey='';
+let st={out:{trips:[],next:null,key:''},back:{trips:[],next:null,key:''}}, anyKey='', searchedAt=0;
 
 /* a time shown in the station's own time zone */
 const clock=(iso,tz)=>{ try{ return new Date(iso).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:tz||undefined}); }catch(e){ return new Date(iso).toTimeString().slice(0,5); } };
@@ -102,7 +102,7 @@ function show(){
   $('#anyBox').classList.toggle('hidden',!any); $('#routeBox').classList.toggle('hidden',any);
   document.querySelectorAll('#routeBox .rt-only').forEach(el=>el.classList.toggle('hidden',!rt));
 }
-function run(go){ const s=S(); show(); if(s.to.any){ loadAnywhere(go); return; } loadTrips('out'); if(s.trip==='rt') loadTrips('back'); loadFlixTrain(); }
+function run(go){ const s=S(); show(); searchedAt=Date.now(); if(s.to.any){ loadAnywhere(go); return; } loadTrips('out'); if(s.trip==='rt') loadTrips('back'); loadFlixTrain(); }
 
 /* DB trips: bahn.de needs the DB station numbers, looked up on click. The tab opens at once (no pop-up block), then goes there. */
 document.addEventListener('click',e=>{
@@ -142,6 +142,10 @@ document.addEventListener('DOMContentLoaded',()=>{
     if(!p){ H.toast('Could not find a station for '+r.name); return; }
     to.set(p); await submit(); window.scrollTo({top:$('#routeBox').offsetTop-80,behavior:'smooth'}); }
   $('#f').onsubmit=e=>{ e.preventDefault(); st.out.key=''; st.back.key=''; anyKey=''; submit(); };
+  // a tab left open (phone, home-screen app) would show old FlixTrain prices as live: back after 10 minutes, they are asked again
+  const again=()=>{ if(document.visibilityState==='hidden'||!searchedAt||Date.now()-searchedAt<=10*60e3||!S().from) return;
+    searchedAt=Date.now(); st.out.key=''; st.back.key=''; anyKey=''; submit(); };
+  document.addEventListener('visibilitychange',again); window.addEventListener('pageshow',e=>{ if(e.persisted) again(); });
   $('#later').onclick=()=>loadTrips('out',true); $('#laterBack').onclick=()=>loadTrips('back',true);
   // ?from=Malaga&to=Palma&date=2026-12-12 (e.g. from a train-or-bus gap in My flights)
   if(qp.get('from')&&qp.get('to')){ $('#from').value=qp.get('from'); $('#to').value=qp.get('to'); $('#from').place=null; $('#to').place=null;
