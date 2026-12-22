@@ -20,7 +20,7 @@ test('a Google place: Book goes to the server, which finds its cheapest offer; t
   const u = new URL(b.url);
   assert.equal(u.pathname, '/hotels/go');
   assert.deepStrictEqual(Object.fromEntries(u.searchParams),
-    { token: TOKEN, q: 'Hotel Olga, Prague', ci: '2027-01-15', co: '2027-01-17', adults: '2', fb: PAGE });
+    { token: TOKEN, q: 'Hotel Olga, Prague', ci: '2027-01-15', co: '2027-01-17', adults: '2', currency: 'EUR', fb: PAGE });
   // more adults and other dates are in the page link too
   assert.match(STAYS.gHotel(TOKEN, { ci: '2027-02-03', co: '2027-02-07', adults: 3 }), /\?ts=CAESDgoCCAMKAggDCgIIAxAAGhgSFhISCgcI6w8QAhgDEgcI6w8QAhgHGAQ$/);
   // a Booking.com page wins when the price is Booking.com's; a place with no token is as before

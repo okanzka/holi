@@ -148,7 +148,7 @@ const STAYS = {
         group_adults:o.adults||1,group_children:o.children||0,no_rooms:o.rooms||1})};
     if(token){ const keep=this.gHotel(p.token,o);
       return {site:'the cheapest site',label:'Book',keep,
-        url:NET.SERVER+'/hotels/go?'+new URLSearchParams({token:p.token,q:place,ci:o.ci,co:o.co,adults:o.adults||1,fb:keep})}; }
+        url:NET.SERVER+'/hotels/go?'+new URLSearchParams({token:p.token,q:place,ci:o.ci,co:o.co,adults:o.adults||1,currency:o.cur||H.trip().currency||'EUR',fb:keep})}; }
     const s=HOTEL_SITES.find(x=>src&&x.name.toLowerCase().replace(/\.com$|\s.*$/,'')===src&&x.name!=='Google Hotels');
     if(s) return {site:s.name,label:'Book on '+s.name,url:s.url({...o,city:place,stars:'',named:true})};
     return {site:'Google Hotels',label:'Compare on Google Hotels',
@@ -207,7 +207,7 @@ const STAYS = {
       <div class="pd-body">
         <h2 id="pdName">${esc(p.name)}</h2>
         <div class="s">${d.facts.map(esc).join(' · ')}</div>
-        <div class="pd-price">${tot?`<b>${H.money(tot/n,cur)}</b> / night · ${H.money(tot,cur)} for ${n} night${n>1?'s':''}${p.source?` · cheapest on ${esc(p.source)}`:''}`:'<span class="hint">No price for these dates</span>'}</div>
+        <div class="pd-price">${tot?`<b>${H.money(tot/n,cur)}</b> / night · ${H.money(tot,cur)} for ${n} night${n>1?'s':''}${p.source?` · cheapest on ${esc(p.source)}`:''}<span class="hint"> · city tax, if any, extra</span>`:'<span class="hint">No price for these dates</span>'}</div>
         ${d.description?`<p class="pd-about">${esc(d.description)}</p>`:''}
         ${d.prices.length>1?`<h3>Price per night on each site</h3><ul class="pd-list">${d.prices.map(x=>`<li><span>${esc(x.source)}</span><b>${H.money(x.night,cur)}</b></li>`).join('')}</ul>`:''}
         ${d.amenities.length?`<h3>Amenities</h3><div class="pd-tags">${d.amenities.map(a=>`<span>${esc(a)}</span>`).join('')}</div>`:''}
@@ -347,7 +347,7 @@ function costsBlock(G,cur){
   const ic={bus:'🚌',train:'🚆',other:'🧾'};
   return `<h3 style="margin-top:18px">Buses, trains &amp; other</h3>
     <div class="list">${G.items.map(c=>`<div class="item"><div><div class="t">${ic[c.kind]||'🧾'} ${H.esc(c.title)}</div>
-        <div class="s">${H.esc(c.sub||'')}${c.pp?`${c.sub?' · ':''}per person`:''}${c.cur!==cur?` · <b>other currency, not in the total</b>`:''}</div></div>
+        <div class="s">${H.esc(c.sub||'')}${c.pp?`${c.sub?' · ':''}per person`:''}${c.fix?` + ${(+c.fix).toFixed(2)} ${H.esc(c.cur)} fee once a booking`:''}${c.cur!==cur?` · <b>other currency, not in the total</b>`:''}</div></div>
       <div class="row"><span class="amt">${H.money(c.price,c.cur)}</span><button type="button" class="btn ghost sm" data-cost-del="${H.esc(c.id)}" title="Remove" aria-label="Remove">✕</button></div></div>`).join('')
       ||'<div class="empty">Nothing yet. Press ➕ Trip cost on a ride on Buses or Trains, or add a cost here.</div>'}</div>
     <form class="row" id="costAdd" style="margin-top:8px"><input name="title" placeholder="Other cost, e.g. airport transfer" required maxlength="120" style="flex:2;min-width:180px">

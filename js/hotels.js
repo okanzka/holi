@@ -150,6 +150,9 @@ function renderShortlist(){
   const by=$('#sortBy').value;
   const L=H.list('shortlist').filter(h=>h.city.toLowerCase()===String(S.city).toLowerCase());
   L.forEach(h=>{ h.pn=h.price/h.nights; h.val=h.rating?h.rating/h.pn:0; });
+  // a saved price is the price of that day: say how old it is (the id is the time it was saved)
+  const today=new Date().setHours(0,0,0,0), ago=h=>{ const t=h.at||(+h.id>1e12?+h.id:0); if(!t) return '';
+    const d=Math.round((today-new Date(t).setHours(0,0,0,0))/864e5); return d<=0?'saved today':d===1?'saved yesterday':`saved ${d} days ago`; };
   L.sort(by==='price'?(a,b)=>a.pn-b.pn:by==='rating'?(a,b)=>(b.rating||0)-(a.rating||0):(a,b)=>b.val-a.val);
   $('#slSub').textContent=L.length?`${L.length} place${L.length>1?'s':''} in ${S.city}.${S.budget?` Budget: ${H.money(+S.budget)} / night.`:''}`:'';
   $('#bookAll').classList.toggle('hidden',!L.length); $('#bookSel').classList.toggle('hidden',!L.length);
@@ -157,12 +160,13 @@ function renderShortlist(){
   const paintSel=()=>{ const b=$('#bookSel'); b.disabled=!picked.size; b.textContent=picked.size?`Book selected (${picked.size}) ↗`:'Book selected'; }; paintSel();
   if(!L.length){ $('#shortlist').innerHTML=`<div class="empty">Nothing saved${S.city?' for '+H.esc(S.city):''} yet. Pick dates above, browse the sites, and save your favourites. 🌺</div>`; return; }
   $('#shortlist').innerHTML=L.map((h,i)=>{
-    const over=S.budget&&h.pn>+S.budget;
+    const over=S.budget&&(h.cur||H.trip().currency)===H.trip().currency&&h.pn>+S.budget;          // the budget is in the trip's currency: no rates to compare others
+    const past=!!h.ci&&H.parse(h.ci)<today, when=ago(h);
     const safeLink=/^https?:\/\//i.test(h.link)?h.link:'';
     return `<div class="item${i===0?' best':''}"><div>
       <div class="t"><input type="checkbox" data-pick="${h.id}"${picked.has(String(h.id))?' checked':''} aria-label="Select ${H.esc(h.name)} for booking" style="width:auto;padding:0;box-shadow:none;margin:0 8px 0 0;vertical-align:-2px">${i===0?'🏆 ':''}${H.esc(h.name)}${h.rating?`<span class="stay-pill">⭐ ${h.rating}</span>`:''}${over?'<span class="stay-pill" style="background:var(--r-bg);color:var(--r-fg)">over budget</span>':''}</div>
-      <div class="s">${H.esc(h.site)}${h.area?' · '+H.esc(h.area):''} · ${H.short(H.parse(h.ci))} → ${H.short(H.parse(h.co))} (${H.count(h.nights,'night')})</div></div>
-      <div class="row"><div><div class="amt">${H.money(h.pn,h.cur)}<span class="hint"> /night</span></div><div class="hint">${H.money(h.price,h.cur)} total</div></div>
+      <div class="s">${H.esc(h.site)}${h.area?' · '+H.esc(h.area):''} · ${H.short(H.parse(h.ci))} → ${H.short(H.parse(h.co))} (${H.count(h.nights,'night')})${past?' · <b>dates passed</b>':''}</div></div>
+      <div class="row"><div><div class="amt">${H.money(h.pn,h.cur)}<span class="hint"> /night</span></div><div class="hint">${H.money(h.price,h.cur)} total${when?' · '+when:''}</div></div>
       <a class="btn primary sm" href="${H.esc(bookUrl(h))}" target="_blank" rel="noopener" title="${safeLink?'Open your saved link':'Search this place on Booking.com with your dates'}">Book ↗</a>
       <button class="x" data-del="${h.id}" title="Remove">✕</button></div></div>`;
   }).join('');

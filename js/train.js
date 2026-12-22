@@ -61,7 +61,7 @@ async function loadFlixTrain(){
     const row=x=>`<div class="deal ride"><div><div class="t">🚆 ${H.time(x.dep)} → ${H.time(x.arr)}</div>
         <div class="hint">${hm(x.mins)} · ${x.transfers?x.transfers+' change'+(x.transfers>1?'s':''):'Direct'}<br>${H.esc(x.fromSt)} → ${H.esc(x.toSt)}</div></div>
       <div class="amt">${money(x.price,x.cur)}<small>per person</small><a class="btn primary sm" style="margin-top:6px" target="_blank" rel="noopener" href="${H.esc(x.url)}">Book ↗</a>
-        ${COSTS.button({kind:'train',title:`${x.fromSt} → ${x.toSt}`,sub:`FlixTrain · ${H.nice(H.parse(x.dep.slice(0,10)))} ${H.time(x.dep)}`,price:x.price,cur:x.cur,pp:true})}</div></div>`;
+        ${COSTS.button({kind:'train',title:`${x.fromSt} → ${x.toSt}`,sub:`FlixTrain · ${H.nice(H.parse(x.dep.slice(0,10)))} ${H.time(x.dep)}`,price:Math.round((x.price-x.fee)*100)/100,fix:x.fee,cur:x.cur,pp:true})}</div></div>`;
     const part=(l,title,date,x,y)=>`<p class="hint">${title} · ${H.esc(H.nice(H.parse(date)))}</p>`+(l.length?l.slice(0,6).map(row).join('')
       :`<div class="empty">No FlixTrain that day. <a href="bus.html?from=${encodeURIComponent(x)}&to=${encodeURIComponent(y)}&date=${date}">See buses ↗</a></div>`);
     if(!out.length&&!back.length&&!rt){ box.innerHTML=`<div class="empty">No FlixTrain between ${H.esc(a[0].name)} and ${H.esc(b[0].name)} that day. <a href="bus.html?from=${encodeURIComponent(a[0].name)}&to=${encodeURIComponent(b[0].name)}&date=${s.date}">See buses ↗</a></div>`; return; }

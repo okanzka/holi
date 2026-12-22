@@ -368,14 +368,14 @@ const goCache = new Map();
 const BOOK_RESERVE = 10;                                                  // searches kept back each month for the hotel lists
 const GOOGLE_PLACE = /^https:\/\/www\.google\.com\/travel\/hotels\/entity\/[\w-]+(\/prices)?(\?[\w.~%=&-]*)?$/;
 const go = location => ({ status: 302, body: '', location });
-async function hotelGo(q){                                                // q: URLSearchParams with token, q, ci, co, adults, fb
+async function hotelGo(q){                                                // q: URLSearchParams with token, q, ci, co, adults, currency, fb
   const token = q.get('token') || '', ci = q.get('ci') || '', co = q.get('co') || '';
   const fb = GOOGLE_PLACE.test(q.get('fb') || '') ? q.get('fb') : 'https://www.google.com/travel/hotels';
   const isDate = v => /^\d{4}-\d{2}-\d{2}$/.test(v);
   const key = serpKey();
   if (!key || !/^[\w-]{8,300}$/.test(token) || !isDate(ci) || !isDate(co) || co <= ci) return go(fb);
   const p = new URLSearchParams({ engine: 'google_hotels', q: (q.get('q') || 'hotel').slice(0, 120), property_token: token,
-    check_in_date: ci, check_out_date: co, adults: String(Math.min(9, +q.get('adults') || 2)), currency: 'EUR', gl: 'de', hl: 'en' });
+    check_in_date: ci, check_out_date: co, adults: String(Math.min(9, +q.get('adults') || 2)), currency: /^[A-Z]{3}$/.test(q.get('currency') || '') ? q.get('currency') : 'EUR', gl: 'de', hl: 'en' });   // the page's currency, so the offer opens in it
   const ck = p.toString(), hit = goCache.get(ck);
   if (hit && Date.now() - hit.t < 3600 * 1000) return go(hit.url);
   const left = await serpLeft();

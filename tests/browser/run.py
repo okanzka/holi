@@ -622,6 +622,36 @@ def stale_tabs(browser, base):
     ctx.close()
 
 
+# a saved price says how old it is; a past stay says so; "over budget" only compares the same currency; the place window says city tax is extra
+def saved_prices(browser, base):
+    day = "n => H.fmt(H.add(new Date(), n))"
+    ctx, page = new_page(browser, base, 390)
+    page.route('**/hotels/**', lambda r: r.fulfill(json={'ok': True, 'properties': [{'name': 'Hotel Sol', 'type': 'Hotel', 'night': 40, 'total': 280, 'rating': 4.1, 'source': 'Booking.com'}]}))
+    page.goto(base + '/hotels.html')
+    page.fill('#f input[name=city]', 'Palma')
+    page.fill('#f input[name=ci]', page.evaluate(day, 20))
+    page.fill('#f input[name=co]', page.evaluate(day, 27))
+    page.click('#f button[type=submit]')
+    page.wait_for_selector('#live .item .amt')
+    page.locator('#live [data-open]').first.click()
+    page.wait_for_selector('dialog[open] .pd-price')
+    check('place window: says city tax is not in the price', 'city tax' in page.inner_text('dialog[open] .pd-price'), page.inner_text('dialog[open] .pd-price'))
+    page.keyboard.press('Escape')
+    page.evaluate("""d => { const now = Date.now(); H.save('hotel', { ...H.load('hotel', {}), budget: '50' }); H.save('shortlist', [
+      { id: now - 3 * 864e5, city: 'Palma', name: 'Casa Pound', site: 'Live price', price: 300, nights: 3, cur: 'GBP', ci: d[0], co: d[1], link: 'https://x.test' },
+      { id: now, at: now, city: 'Palma', name: 'Casa Past', site: 'Live price', price: 120, nights: 3, cur: 'EUR', ci: d[2], co: d[3], link: 'https://x.test' }]); }""",
+      [page.evaluate(day, 20), page.evaluate(day, 23), page.evaluate(day, -5), page.evaluate(day, -2)])
+    page.reload()
+    page.wait_for_selector('#shortlist .item')
+    rows = page.eval_on_selector_all('#shortlist .item', 'els => els.map(e => e.innerText.replace(/\\s+/g, " "))')
+    pound = next((r for r in rows if 'Casa Pound' in r), ''); past = next((r for r in rows if 'Casa Past' in r), '')
+    check('shortlist: a saved price says how old it is', 'saved 3 days ago' in pound, pound)
+    check('shortlist: a stay whose dates have passed says so', 'dates passed' in past, past)
+    check('shortlist: "over budget" only when the price is in the budget\'s currency', 'over budget' not in pound, pound)
+    check('saved prices: no script errors', not page.errors, page.errors[:2])
+    ctx.close()
+
+
 # Travel ideas: when to travel (quick choices and own dates)
 def ideas_when(browser, base):
     ctx, page = new_page(browser, base, 320, height=700)
@@ -709,6 +739,7 @@ def main():
             ideas_when(browser, base)
             place_window(browser, base)
             stale_tabs(browser, base)
+            saved_prices(browser, base)
             if LIVE:
                 live_searches(browser, base)
             browser.close()

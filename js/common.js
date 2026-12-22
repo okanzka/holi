@@ -1156,18 +1156,20 @@ const LEGS = {
 const COSTS = {
   KEY:'tripCosts',
   list(){ const l=H.load(this.KEY,[]); return Array.isArray(l)?l:[]; },
-  /* {kind, title, sub, price, cur, pp} -> id, or null for a missing or negative price */
+  /* {kind, title, sub, price, cur, pp, fix?} -> id, or null for a missing or negative price.
+     fix: a part paid once a booking, whatever the travellers (FlixBus's platform fee: 2 × €20.38 was €1.39 too much) */
   add(c){
-    const price=Math.round(parseFloat(String(c.price).replace(',','.'))*100)/100;
+    const price=Math.round(parseFloat(String(c.price).replace(',','.'))*100)/100, fix=Math.round((+c.fix||0)*100)/100;
     if(!Number.isFinite(price)||price<0) return null;
     const id=Date.now().toString(36)+Math.random().toString(36).slice(2,6), l=this.list();
-    l.push({id,kind:c.kind||'other',title:String(c.title||'Other').trim().slice(0,120),sub:String(c.sub||'').trim().slice(0,160),price,cur:String(c.cur||'EUR').toUpperCase(),pp:!!c.pp});
+    l.push({id,kind:c.kind||'other',title:String(c.title||'Other').trim().slice(0,120),sub:String(c.sub||'').trim().slice(0,160),price,cur:String(c.cur||'EUR').toUpperCase(),pp:!!c.pp,
+      ...(fix>0?{fix}:{})});
     H.save(this.KEY,l); return id;
   },
   remove(id){ H.save(this.KEY,this.list().filter(c=>c.id!==id)); },
   /* the total in `cur` for `pax` travellers; costs in another currency are left out (no exchange rates) and listed in `other` */
   sum(cur,pax=1){ const items=this.list(), mine=items.filter(c=>c.cur===cur);
-    return {total:Math.round(mine.reduce((s,c)=>s+c.price*(c.pp?pax:1),0)*100)/100,items,other:items.filter(c=>c.cur!==cur)}; },
+    return {total:Math.round(mine.reduce((s,c)=>s+c.price*(c.pp?pax:1)+(+c.fix||0),0)*100)/100,items,other:items.filter(c=>c.cur!==cur)}; },
   /* the "➕ Trip cost" button on a ride; ask: no price known (timetable trains), so it asks for the one found */
   button(c){ return `<button type="button" class="btn ghost sm cost-add" data-cost="${H.esc(JSON.stringify(c))}">➕ Trip cost</button>`; },
 };
@@ -1211,7 +1213,8 @@ const FLIX = {
     return ((d&&d.trips)||[]).flatMap(t=>Object.values(t.results||{}))
       .filter(x=>x&&x.status==='available'&&x.price&&x.price.total!=null&&x.departure&&x.arrival&&(!q.date||String(x.departure.date).slice(0,10)===q.date))
       .map(x=>({dep:x.departure.date,arr:x.arrival.date,mins:x.duration?(x.duration.hours||0)*60+(x.duration.minutes||0):0,
-        price:x.price.total_with_platform_fee!=null?x.price.total_with_platform_fee:x.price.total,cur:q.currency||'EUR',transfers:Math.max(0,(x.legs||[]).length-1),seats:x.available?x.available.seats:null,
+        price:x.price.total_with_platform_fee!=null?x.price.total_with_platform_fee:x.price.total,
+        fee:x.price.total_with_platform_fee!=null?Math.max(0,Math.round((x.price.total_with_platform_fee-x.price.total)*100)/100):0,cur:q.currency||'EUR',transfers:Math.max(0,(x.legs||[]).length-1),seats:x.available?x.available.seats:null,
         modes:[...new Set((x.legs||[]).map(l=>l.means_of_transport).filter(Boolean))],
         fromSt:(st[x.departure.station_id]||{}).name||'',toSt:(st[x.arrival.station_id]||{}).name||'',url:FLIX.bookUrl(q)}))
       .sort((a,b)=>a.price-b.price);
@@ -1308,10 +1311,13 @@ const TRANSIT = {
     const l=it.legs[0];
     return TRANSIT.isDB(it)||!l.url?'https://www.bahn.de':l.url;
   },
-  /* DB station numbers (EVA) with places: [[eva, lat, lon, name]], from Trainline's open station list (ODbL), loaded on first use */
+  /* DB station numbers (EVA) with places: [[eva, lat, lon, name]], from Trainline's open station list (ODbL), loaded on first use;
+     from the public copy of this site's code when the site has no data folder (the Streamlit build), else "Check price" opened bahn.de's home page */
   _db:null,
+  DB_COPY:'https://raw.githubusercontent.com/okanzka/holi/main/data/db-stations.json',
   dbStations(){
-    return this._db||(this._db=fetch('data/db-stations.json').then(r=>r.ok?r.json():[]).catch(()=>[]).then(a=>{ if(!a.length) this._db=null; return a; }));
+    const get=u=>fetch(u).then(r=>r.ok?r.json():[]).catch(()=>[]).then(a=>Array.isArray(a)?a:[]);
+    return this._db||(this._db=get('data/db-stations.json').then(a=>a.length?a:get(this.DB_COPY)).then(a=>{ if(!a.length) this._db=null; return a; }));
   },
   /* the DB station within 1 km of [lat, lon]: {eva, name}, or null */
   async dbStation(at){
