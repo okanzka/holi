@@ -5,7 +5,7 @@ let S, selected=null;
 const picked=new Set();   // shortlist ids ticked for "Book selected"
 
 function initState(){
-  const T=H.trip(), sig=[T.city,T.start,T.end,T.chosen&&T.chosen.ci,T.chosen&&T.chosen.co].join('|');
+  const T=H.trip(), sig=[T.city,T.start,T.end,T.chosen&&T.chosen.ci,T.chosen&&T.chosen.co,T.adults,T.children,T.rooms].join('|');   // travellers changed on Flights: take them over
   const saved=H.load('hotel',null);
   if(saved && saved.sig===sig) return saved;
   const s={sig, city:T.city, ci:T.chosen?T.chosen.ci:T.start, co:T.chosen?T.chosen.co:T.end,
@@ -96,7 +96,7 @@ const again=()=>{ if(document.visibilityState!=='hidden'&&live.key&&(live.list||
 document.addEventListener('visibilitychange',again); window.addEventListener('pageshow',e=>{ if(e.persisted) again(); });
 function renderLive(){
   const box=$('#live'), n=H.diff(H.parse(S.ci),H.parse(S.co)), cur=H.trip().currency;
-  $('#liveMap').classList.add('hidden');                                // shown again below, only for a list of places
+  $('#liveMap').classList.add('hidden'); STAYS.mapGone($('#liveMap'));   // shown again below, only for a list of places
   if(!live.key){ box.innerHTML=''; return; }
   // the sources price adults in one room (at most 9): Book shows the price for the rooms and children asked
   const a=Math.min(9,S.adults||1), room=S.children>0||S.rooms>1||S.adults>9?` · prices for ${a} adult${a>1?'s':''} in one room, Book shows yours`:'';

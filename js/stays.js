@@ -52,9 +52,17 @@ const STAYS = {
   },
   /* -> the places, with list.at: when their prices were asked (the server's time, so a server copy does not look newer than it is).
      Kept for an hour from then, like flight prices: 6 h on the server + 6 h here once showed 12-hour-old prices as live. */
+  /* a map box is hidden for a new search: a map still loading for the old one must not show up */
+  mapGone(box){ if(box) box._run=(box._run||0)+1; },
+  _run:{},   // searches on their way: Hotels and the stay planner ask the same at once, one SerpApi search must do
   async search(c,adults,cur){
     const ck='stays2:'+[c.city,c.ci,c.co,adults,cur].join('|'), hit=H.load(ck,null);
     if(hit&&Date.now()-hit.t<3600e3) return Object.assign(hit.list,{at:hit.t});
+    const run=this._run[ck]||(this._run[ck]=this._search(c,adults,cur,ck).finally(()=>{ delete this._run[ck]; }));
+    const list=await run;
+    return Object.assign(JSON.parse(JSON.stringify(list)),{at:list.at});   // each caller its own copy (the planner adds to the places)
+  },
+  async _search(c,adults,cur,ck){
     const svc=(await this.available())||{}, ats=[];
     const ask=(path,q)=>NET.json(path+'?'+new URLSearchParams({q,ci:c.ci,co:c.co,adults,currency:cur}),{},60000)
       .then(r=>{ const j=r.data||{}; if(!r.ok||!j.ok) throw new Error(j.error||'Hotel search failed'); ats.push(+j.at||Date.now()); return j.properties||[]; });
@@ -71,7 +79,7 @@ const STAYS = {
   /* one list from several sources: the same place is kept once, with the cheaper source's price — and that source's site and way to book,
      never another's (a Google €70 once showed as "cheapest on Booking.com", where it cost €85) — and whatever details either source has */
   merge(...lists){
-    const m=new Map(), key=p=>AP.norm(p.name).replace(/[^a-z0-9]/g,''), PRICE=['night','total','source','prices','token'];
+    const m=new Map(), key=p=>AP.norm(p.name).replace(/[^a-z0-9]/g,'')||String(p.name||'').toLowerCase().trim(), PRICE=['night','total','source','prices','token'];   // Greek or Cyrillic names have no a–z: keep them apart
     const cheaper=(a,b)=>a.total&&b.total?a.total<b.total:(a.night||Infinity)<(b.night||Infinity);   // the whole stay when both have it
     lists.flat().forEach(p=>{ const k=key(p), o=m.get(k);
       if(!o){ m.set(k,{...p}); return; }
@@ -398,7 +406,7 @@ function drawSuggestions(grid,c,P,choose,list,full,ctr){
     +(more>0?`<div style="grid-column:1/-1;text-align:center"><button type="button" class="btn ghost sm" data-more>Show ${more} more place${more>1?'s':''}</button></div>`:'');
   const mb=grid.querySelector('[data-more]'); if(mb) mb.onclick=()=>drawSuggestions(grid,c,P,choose,full,full,ctr);
   // the photo or the name opens the place window: all photos and details; Choose there is the card's Choose
-  const bo={city:c.city,ci:c.ci,co:c.co,adults:P.adults||1,children:P.children||0,rooms:1};
+  const bo={city:c.city,ci:c.ci,co:c.co,adults:P.adults||1,children:P.children||0,rooms:1,cur:P.cur};   // Book opens in the currency shown
   grid.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{ const i=+b.dataset.open, h=list[i];
     STAYS.open(h,{nights:c.nights,cur,book:STAYS.book(h,bo),
       action:h.noPrice?null:{label:'Choose this place',run:()=>grid.querySelector(`[data-i="${i}"]`).click()}}); });
@@ -415,12 +423,13 @@ function drawSuggestions(grid,c,P,choose,list,full,ctr){
 /* one map with every suggestion as a price pin (per night) and the centre; a pin click shows its card */
 async function drawStayMap(box,grid,list,c,P,ctr,known){
   if(!box) return;
+  const run=box._run=(box._run||0)+1;                                  // a newer draw or STAYS.mapGone(box) makes this one stale
   if(box._map){ box._map.remove(); box._map=null; }                   // each box keeps its own map, so two maps on one page live side by side
   if(box._themeObs){ box._themeObs.disconnect(); box._themeObs=null; }
   const pts=list.map((h,i)=>({h,i,ll:STAYS.ll(h)})).filter(x=>x.ll);
   if(!pts.length){ box.classList.add('hidden'); return; }
   let gl; try{ gl=await STAYS.maplibre(); }catch(e){ box.classList.add('hidden'); return; }
-  if(!box.isConnected||!grid.isConnected) return;                       // the planner moved on while the map loaded
+  if(box._run!==run||!box.isConnected||!grid.isConnected) return;     // the planner or a new search moved on while the map loaded
   box.classList.remove('hidden');
   box.innerHTML=`<div class="st-map-canvas"></div><div class="st-map-key"><span class="st-key hotel">Hotel</span><span class="st-key hostel">Hostel</span><span class="st-key cheap">Cheapest</span>
     <span class="hint">Prices per night · ⭐ ${known?'city centre':'middle of these places'}</span></div>`;

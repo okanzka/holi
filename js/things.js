@@ -18,8 +18,8 @@ const THINGS = {
   cities(){
     const t=H.trip(), P=typeof STAYS!=='undefined'?STAYS.plan():null, out=[], seen=new Set();
     const add=(city,cc)=>{ city=String(city||'').trim(); const k=city.toLowerCase(); if(city&&!seen.has(k)){ seen.add(k); out.push({city,cc:cc||''}); } };
-    const a=t.to&&t.to!=='ANY'?AP.byCode(t.to):null;
-    add(t.city||(a?H.cityOf(t.to):''),a&&a.cc);                      // with "Anywhere", city = the destination picked from the deals
+    const a=t.to&&t.to!=='ANY'&&!H.isCountry(t.to)?AP.byCode(t.to):null, first=t.city||(a?H.cityOf(t.to):'');
+    if(!(H.isCountry(t.to)&&first.toLowerCase()===H.cityOf(t.to).toLowerCase())) add(first,a&&a.cc);   // a country is no city; with "Anywhere", city = the destination picked from the deals
     ((P&&P.cities)||[]).forEach(c=>add(c.city,c.cc));
     H.list(this.KEY).forEach(c=>add(c));
     return out;
@@ -63,11 +63,13 @@ const THINGS = {
   wp(p,signal){ return NET.json(this.WP+'?'+new URLSearchParams({format:'json',formatversion:'2',origin:'*',...p}),{signal},15000).then(r=>{ if(!r.ok||!r.data) throw new Error('Wikipedia is not answering'); return r.data; }); },
 
   /* -> [{title, desc, img, url, map, links}] (empty when the city has no sights we know of) */
-  async top(city,signal){
+  async top(city,signal,cc){
     const ck='things.'+city.toLowerCase(), hit=H.load(ck,null);
     if(hit&&Date.now()-hit.t<this.TTL) return hit.list;
-    const r=await this.wp({action:'query',titles:city,redirects:'1',prop:'coordinates'},signal);
-    const c=r.query&&r.query.pages&&r.query.pages[0]&&(r.query.pages[0].coordinates||[])[0];
+    const centre=async t=>{ const r=await this.wp({action:'query',titles:t,redirects:'1',prop:'coordinates'},signal);
+      return r.query&&r.query.pages&&r.query.pages[0]&&(r.query.pages[0].coordinates||[])[0]; };
+    // "Faro", "Split", "Cork": the bare name is a page listing places of that name, without coordinates
+    const c=(await centre(city))||(cc?await centre(`${city}, ${H.cityOf('C:'+cc.toUpperCase())}`):null);
     if(!c) return [];
     const pages=(await Promise.all(this.OFFSETS.map(([a,b])=>this.wp({action:'query',generator:'geosearch',ggscoord:`${c.lat+a}|${c.lon+b}`,
       ggsradius:'10000',ggslimit:'500',prop:'pageprops',ppprop:'wikibase_item'},signal).then(x=>(x.query&&x.query.pages)||[])))).flat();
@@ -109,7 +111,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     const grid=sec.querySelector('.st-grid');
     grid.innerHTML=`<div class="loading" style="grid-column:1/-1">Finding the top sights in ${H.esc(c.city)}…</div>`;
     try{
-      const list=await THINGS.top(c.city);
+      const list=await THINGS.top(c.city,null,c.cc);
       grid.innerHTML=list.length?list.map(card).join('')
         :`<div class="empty" style="grid-column:1/-1">No well-known sights found for ${H.esc(c.city)}. <a href="${voyage(c.city)}" target="_blank" rel="noopener">See it on Wikivoyage ↗</a></div>`;
     }catch(e){ grid.innerHTML=`<div class="empty" style="grid-column:1/-1">${H.esc(e.message)}. <a href="#" data-retry>Try again</a> · <a href="${voyage(c.city)}" target="_blank" rel="noopener">Wikivoyage ↗</a></div>`;
