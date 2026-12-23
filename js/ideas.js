@@ -76,20 +76,26 @@ const IDEAS = {
     return out.sort((x,y)=>x.pp-y.pp);
   },
   /* Google's weekend trips in the month the window mostly covers (one search), kept only when they fall inside the window */
-  async google(fromCode,w,cur,signal){
+  _g:{},   // Google's answers of this visit: a tab coming back reuses them for an hour instead of a new SerpApi search
+  async google(fromCode,w,cur,signal,auto){
     if(!await EXPLORE.available()) return [];
     const a=H.parse(w.outFrom), mid=H.add(a,Math.floor(H.diff(a,H.parse(w.inTo))/2)), day=x=>String(x).slice(0,10);
     const dur=w.minN>=4?2:1;                                      // 4+ nights: one-week trips instead of weekends
-    const list=await EXPLORE.deals({from:fromCode,month:mid.getMonth()+1,dur,currency:cur,signal});
+    if(dur===2&&w.maxN<7) return [];                              // one-week trips cannot fit: no search spent
+    const k=[fromCode,mid.getMonth()+1,dur,cur].join('|'), hit=this._g[k];
+    let list;
+    if(hit&&Date.now()-hit.at<3600e3) list=hit.list;
+    else if(auto) return [];                                      // an automatic refresh never spends a search
+    else { list=await EXPLORE.deals({from:fromCode,month:mid.getMonth()+1,dur,currency:cur,signal}); this._g[k]={at:Date.now(),list}; }
     return list.filter(x=>x.inDep&&day(x.outDep)>=w.outFrom&&day(x.outDep)<=w.outTo&&day(x.inDep)<=w.inTo);
   },
-  async find(fromCode,w,signal){
+  async find(fromCode,w,signal,auto){
     if(this.tooShort(w)) return [];
     const cur=H.trip().currency||'EUR', q={from:fromCode,...w,currency:cur,signal};
     const [ry,tp,g]=await Promise.all([
       RYANAIR.roundTrips(q).then(r=>r.map(x=>({...x,src:'ryanair',airline:'FR'}))).catch(()=>null),
       TP.available().then(ok=>ok?TP.roundTrips(q):[]).catch(()=>null),
-      this.google(fromCode,w,cur,signal).catch(()=>null) ]);
+      this.google(fromCode,w,cur,signal,auto).catch(()=>null) ]);
     NET.check(signal);
     const list=this.pick([...(ry||[]),...(tp||[]),...(g||[])],fromCode,w);
     if(!list.length&&ry===null) throw new Error('Could not load prices');   // Ryanair, the main source, failed: "nothing found" would be wrong
@@ -119,14 +125,16 @@ document.addEventListener('DOMContentLoaded',()=>{
         <div class="row idea-foot">${H.alLogo(d.airline||H.carrier(d.outFlight),true)}<span class="spacer"></span>
           <a class="btn primary sm" href="${H.esc(IDEAS.flightsUrl(d))}">See flights →</a></div>
       </div></article>`;
-  async function load(){
+  let searchedAt=0;
+  async function load(auto){
+    searchedAt=Date.now();
     const from=IDEAS.from(), signal=NET.begin('ideas'), w=IDEAS.window(null,IDEAS.current(),IDEAS.stay());
     info.textContent=`From ${H.cityOf(from)}, ${IDEAS.describe(w)}.`;
     if(IDEAS.tooShort(w)){ NET.cancel('ideas');
       root.innerHTML=`<div class="empty" style="grid-column:1/-1">These days are too short for a stay of ${w.minN}+ nights. Pick fewer nights or other days.</div>`; return; }
     root.innerHTML=`<div class="loading" style="grid-column:1/-1">Looking for the best deals from ${H.esc(H.cityOf(from))}…</div>`;
     try{
-      const list=await IDEAS.find(from,w,signal);
+      const list=await IDEAS.find(from,w,signal,auto);
       root.innerHTML=list.length?list.map(card).join('')
         :`<div class="empty" style="grid-column:1/-1">No round trips${w.minN>1?` of ${w.minN}+ nights`:''} found from ${H.esc(H.cityOf(from))} between ${H.short(H.parse(w.outFrom))} and ${H.short(H.parse(w.inTo))}. Try ${w.minN>1?'fewer nights, ':''}other days or a bigger airport nearby.</div>`;
       root.querySelectorAll('[data-city]').forEach(el=>IDEAS.img(el.dataset.city).then(src=>{ if(src) el.style.backgroundImage=`url("${src.replace(/"/g,'%22')}"),linear-gradient(135deg,var(--lagoon),var(--sun-l))`; }));
@@ -163,5 +171,8 @@ document.addEventListener('DOMContentLoaded',()=>{
   stays.forEach(b=>b.onclick=()=>{ IDEAS.setStay(+b.dataset.stay); showStay(); go(); });
   setAirport(f.from,IDEAS.from()); show(); showStay(); limits();
   f.onsubmit=e=>{ e.preventDefault(); go(); };
+  // a tab left open (phone, home-screen app) showed old fares and an old window as live: back after 10 minutes, asked again
+  const again=()=>{ if(document.visibilityState==='hidden'||!searchedAt||Date.now()-searchedAt<=10*60e3) return; load(true); };
+  document.addEventListener('visibilitychange',again); window.addEventListener('pageshow',e=>{ if(e.persisted) again(); });
   load();
 });

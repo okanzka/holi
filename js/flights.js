@@ -650,7 +650,7 @@ async function loadLegs(){
 const oneBook=(v,from,to)=>v.src==='tp'?(v.link||FLIGHT_SITES[0].url({from,to,dep:v.day,ret:null,adults:T.adults,children:T.children,cabin:T.cabin}))
   :RYANAIR.bookUrl({from,to,dep:v.day,ret:null,adults:T.adults,children:T.children});
 /* links to the Buses and Trains pages for a gap between two flights */
-const groundLinks=(a,b,day)=>{ const q=`?from=${encodeURIComponent(H.cityOf(a))}&to=${encodeURIComponent(H.cityOf(b))}&date=${day}`;
+const groundLinks=(a,b,day)=>{ const cc=x=>(AP.byCode(x)||{}).cc||'', q=`?from=${encodeURIComponent(H.cityOf(a))}&to=${encodeURIComponent(H.cityOf(b))}&date=${day}&fc=${cc(a)}&tc=${cc(b)}`;   // the countries: "Venice" is not Venice, Florida
   return `<a href="bus.html${q}">🚌 Buses</a><a href="train.html${q}">🚆 Trains</a>`; };
 /* the flights of a package, with the nights in each place and the gaps to cover by train or bus between them */
 function legsBody(pk){

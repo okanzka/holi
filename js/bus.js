@@ -105,7 +105,8 @@ async function searchAnywhere(go){
     await Promise.all(Array.from({length:4},async()=>{ while(q.length&&anyKey===key){ const c=q.shift();
       try{ const there=cheapest(await FLIX.search({from:s.from.id,to:c.id,date:s.date,adults:s.adults,currency:cur}));
         const back=there&&rt?cheapest(await FLIX.search({from:c.id,to:s.from.id,date:s.back,adults:s.adults,currency:cur})):null;
-        if(there&&(!rt||back)) found.push({c,there,back,total:there.price+(back?back.price:0)}); }catch(e){} } }));
+        // Book opens one booking for both ways: FlixBus's fee (in each price) is paid once
+        if(there&&(!rt||back)) found.push({c,there,back,total:Math.round((there.price+(back?back.price-(back.fee||0):0))*100)/100}); }catch(e){} } }));
     if(anyKey!==key) return;
     found.sort((a,b)=>a.total-b.total);
     if(!found.length){ box.innerHTML='<div class="empty" style="grid-column:1/-1">No rides on these days. Try other dates.</div>'; return; }

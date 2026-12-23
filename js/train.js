@@ -123,7 +123,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   const T=H.trip(), qp=new URLSearchParams(location.search);
   const s0=Object.assign({date:T.start,time:'08:00',backDate:T.end,backTime:'08:00',trip:'ow'},S());
   if(!s0.date||s0.date<today()) s0.date=H.fmt(H.add(new Date(),7));
-  if(!s0.backDate||s0.backDate<s0.date) s0.backDate=H.fmt(H.add(H.parse(s0.date),3));
+  if(!s0.backDate||s0.backDate<=s0.date) s0.backDate=H.fmt(H.add(H.parse(s0.date),3));   // not back the moment it leaves
   const finder=(q,sig)=>TRANSIT.places(q,sig);
   const from=placeBox($('#from'),finder), to=placeBox($('#to'),finder,{anywhere:'Places FlixTrain goes from here, with prices'});
   if(s0.from) from.set(s0.from); if(s0.to) to.set(s0.to);
@@ -157,7 +157,11 @@ document.addEventListener('DOMContentLoaded',()=>{
   // ?from=Malaga&to=Palma&date=2026-12-12 (e.g. from a train-or-bus gap in My flights)
   if(qp.get('from')&&qp.get('to')){ $('#from').value=qp.get('from'); $('#to').value=qp.get('to'); $('#from').place=null; $('#to').place=null;
     if(/^\d{4}-\d{2}-\d{2}$/.test(qp.get('date')||'')&&qp.get('date')>=today()) $('#date').value=qp.get('date');
-    trip='ow'; paint(); submit(); }
+    trip='ow'; paint();
+    // fc/tc: the countries of the airports (My flights): the place of that name in that country, as go() does
+    const inCc=async(box,v,cc)=>{ if(!/^[A-Z]{2}$/.test(cc||'')) return; const ps=await TRANSIT.places(v).catch(()=>[]);
+      const p=ps.find(x=>String(x.country).toUpperCase()===cc); if(p) box.set(p); };
+    Promise.all([inCc(from,qp.get('from'),qp.get('fc')),inCc(to,qp.get('to'),qp.get('tc'))]).then(()=>submit()); }
   else if(s0.from&&s0.to){ H.save('train',s0); run(go); }
 });
 })();

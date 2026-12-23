@@ -20,7 +20,7 @@ Static HTML/CSS/vanilla JS, no build step, no npm dependencies. `server.js` (Nod
 
 ## Conventions
 - Live prices only: Travelpayouts is off (`TP_ENABLED = false` in `server.js`); never show cached fares.
-- SerpApi free plan (250/month): Explore stops when fewer than 30 searches are left; hotel Book (`/hotels/go`) below 10.
+- SerpApi free plan (250/month): Explore stops when fewer than 30 searches are left; hotel Book (`/hotels/go`) below 10; the public link gets 20 new searches an hour (`LINK_PER_HOUR`).
 - A new page: add it to the nav of every page, `PAGES` in `streamlit_app.py` and `tests/browser/run.py`, and `help.html`.
 - A new feature: update `help.html`, `README.md` and, if it changes pages or sources, `PRODUCT.md`.
 - UI checks: phone widths 320–430px and inside the Streamlit bundle.

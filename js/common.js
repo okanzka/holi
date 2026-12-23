@@ -249,7 +249,9 @@ function attachAutocomplete(input){
     const lis=ul.querySelectorAll('li[data-i]');
     if(e.key==='ArrowDown'){ idx=Math.min(idx+1,lis.length-1); e.preventDefault(); }
     else if(e.key==='ArrowUp'){ idx=Math.max(idx-1,0); e.preventDefault(); }
-    else if(e.key==='Enter'){ if(lis.length){ pick(idx<0?0:idx); e.preventDefault(); } return; }
+    else if(e.key==='Enter'){
+      if(idx<0&&input.value===input.dataset.label){ ul.classList.remove('open'); return; }   // nothing typed: keep the airport (Anywhere is only first in the list)
+      if(lis.length){ pick(idx<0?0:idx); e.preventDefault(); } return; }
     else if(e.key==='Escape'){ ul.classList.remove('open'); return; }
     lis.forEach((li,i)=>li.classList.toggle('hl',i===idx));
   });
@@ -1355,7 +1357,7 @@ function placeBox(input,finder,o={}){
   const wrap=document.createElement('div'); wrap.className='ac-wrap'; input.parentNode.insertBefore(wrap,input); wrap.appendChild(input);
   const ul=document.createElement('ul'); ul.className='ac'; wrap.appendChild(ul);
   input.setAttribute('autocomplete','off');
-  let items=[], idx=-1, timer=null, ctl=null;
+  let items=[], itemsQ='', idx=-1, timer=null, ctl=null;   // itemsQ: the text the suggestions answer (a newer one may still be on its way)
   const isAny=v=>o.anywhere&&/^(🌍\s*)?(anywhere|her ?yer)$/i.test(v.trim());
   function draw(q){
     const list=(o.anywhere&&H.wantsAnywhere(q)?[ANY]:[]).concat(items);
@@ -1368,13 +1370,17 @@ function placeBox(input,finder,o={}){
   function find(){ const q=input.value===input.dataset.label?'':input.value; input.place=null;
     draw(q); clearTimeout(timer); if(!q||q.trim().length<2||isAny(q)) return;
     timer=setTimeout(async()=>{ if(ctl) ctl.abort(); ctl=new AbortController();
-      try{ items=await finder(q,ctl.signal); if(document.activeElement===input) draw(q); }catch(e){} },220); }
-  input.addEventListener('focus',()=>{ input.dataset.label=input.value; input.select(); items=[]; draw(''); });
+      try{ items=await finder(q,ctl.signal); itemsQ=q; if(document.activeElement===input) draw(q); }catch(e){} },220); }
+  input.addEventListener('focus',()=>{ input.dataset.label=input.value; input.select(); items=[]; itemsQ=''; draw(''); });
   input.addEventListener('input',find);
   input.addEventListener('keydown',e=>{ if(!ul.classList.contains('open')) return; const lis=ul.querySelectorAll('li[data-i]');
     if(e.key==='ArrowDown'){ idx=Math.min(idx+1,lis.length-1); e.preventDefault(); }
     else if(e.key==='ArrowUp'){ idx=Math.max(idx-1,0); e.preventDefault(); }
-    else if(e.key==='Enter'){ if(lis.length&&(idx>=0||!input.place)){ pick(idx<0?0:idx); e.preventDefault(); } return; }
+    else if(e.key==='Enter'){ if(!lis.length||!(idx>=0||!input.place)) return;
+      const first=ul._list&&ul._list[0];
+      // the first row answers an older text ("Ber" while "Bergamo" is typed): no pick, the form looks the typed name up itself
+      if(idx<0&&!(first&&first.any)&&itemsQ!==input.value){ ul.classList.remove('open'); return; }
+      pick(idx<0?0:idx); e.preventDefault(); return; }
     else if(e.key==='Escape'){ ul.classList.remove('open'); return; } else return;
     lis.forEach((li,i)=>li.classList.toggle('hl',i===idx)); });
   ul.addEventListener('mousedown',e=>{ const li=e.target.closest('li[data-i]'); if(li){ e.preventDefault(); pick(+li.dataset.i); } });
