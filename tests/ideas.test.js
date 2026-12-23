@@ -129,3 +129,46 @@ test('the home airport defaults to Nürnberg', () => {
   const { IDEAS } = load('airports.js', 'common.js', 'ideas.js');
   assert.equal(IDEAS.from(), 'NUE');
 });
+
+/* ---------- the shortest stay ("Nights": Any, 2+, 3+, 4+, 5+, 7+) ---------- */
+test('the shortest stay narrows every choice; 2+ by default, so 1-night hops are left out', () => {
+  const { IDEAS } = load('airports.js', 'common.js', 'ideas.js');
+  const t = new Date(2026, 11, 12);
+  assert.equal(IDEAS.stay(), 2);                                                         // nothing saved yet
+  assert.deepStrictEqual({ ...IDEAS.window(t, { k: '30' }, 2) }, { ...IDEAS.window(t) });  // next 30 days: as before (2–7)
+  const w3 = IDEAS.window(t, { k: '7-15' }, 3);
+  assert.deepStrictEqual({ ...w3 }, { outFrom: '2026-12-19', outTo: '2026-12-24', inFrom: '2026-12-22', inTo: '2026-12-27', minN: 3, maxN: 8 });
+  assert.deepStrictEqual({ ...IDEAS.window(t, { k: '30' }, 7) }, { outFrom: '2026-12-13', outTo: '2027-01-04', inFrom: '2026-12-20', inTo: '2027-01-11', minN: 7, maxN: 14 });
+  assert.equal(IDEAS.window(t, { k: '7' }, 1).minN, 1);                                  // Any: 1 night is fine
+  const deal = (dest, out, back) => ({ origin: 'NUE', dest, pp: 50, cur: 'EUR', outDep: out + 'T08:00', inDep: back + 'T18:00' });
+  const list = IDEAS.pick([deal('BCN', '2026-12-20', '2026-12-21'), deal('FCO', '2026-12-20', '2026-12-23'), deal('ATH', '2026-12-19', '2026-12-21')], 'NUE', w3);
+  assert.deepStrictEqual(Array.from(list, d => d.dest), ['FCO']);                        // 1 and 2 nights are too short
+});
+
+test('days shorter than the stay: no search, and the page can say why', async () => {
+  let calls = 0;
+  const { IDEAS } = load('airports.js', 'common.js', 'ideas.js', { fetch: async () => { calls++; return { ok: true, status: 200, json: async () => ({}) }; } });
+  const w = IDEAS.window(new Date(2026, 11, 12), { k: '7' }, 7);                         // 6 nights fit in the next 7 days
+  assert.equal(IDEAS.tooShort(w), true);
+  assert.deepStrictEqual(Array.from(await IDEAS.find('NUE', w)), []);
+  assert.equal(calls, 0);
+  assert.equal(IDEAS.tooShort(IDEAS.window(new Date(2026, 11, 12), { k: '7' }, 5)), false);
+});
+
+test('the summary line says the stay', () => {
+  const { IDEAS } = load('airports.js', 'common.js', 'ideas.js');
+  const t = new Date(2026, 11, 12);
+  assert.match(IDEAS.describe(IDEAS.window(t, { k: '15-30' }, 3)), /3\+ nights/);
+  assert.match(IDEAS.describe(IDEAS.window(t, { k: '15-30' }, 1)), /any length/);
+  assert.match(IDEAS.describe(IDEAS.window(t, { k: '30' }, 7)), /7–14 nights/);
+  assert.match(IDEAS.describe(IDEAS.window(t, { k: '30' }, 5)), /5–7 nights/);
+});
+
+test('a saved stay that is not offered falls back to 2+', () => {
+  const store = new Map([['heybe.ideas.stay', '6']]);
+  const localStorage = { getItem: k => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) };
+  const { IDEAS } = load('airports.js', 'common.js', 'ideas.js', { localStorage });
+  assert.equal(IDEAS.stay(), 2);
+  IDEAS.setStay(4); assert.equal(IDEAS.stay(), 4); assert.equal(store.get('heybe.ideas.stay'), '4');
+  store.set('heybe.ideas.stay', '1'); assert.equal(IDEAS.stay(), 1);
+});

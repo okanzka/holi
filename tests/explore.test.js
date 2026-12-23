@@ -130,3 +130,10 @@ test('Travel ideas: Google weekend trips join, only inside the 30-day window', a
   assert.equal(u.searchParams.get('month'), '1'); assert.equal(u.searchParams.get('dur'), '1');
   assert.equal(IDEAS.pick(g2, 'NUE')[0].dest, 'STN');
 });
+
+test('Travel ideas with 4+ nights ask Google for one-week trips, not weekends', async () => {
+  const fetch = pageFetch();
+  const { IDEAS } = load('airports.js', 'common.js', 'ideas.js', { fetch });
+  await IDEAS.google('NUE', { outFrom: '2026-12-28', outTo: '2027-01-13', inFrom: '2027-01-01', inTo: '2027-01-17', minN: 4, maxN: 20 }, 'EUR');
+  assert.equal(new URL(fetch.urls.find(x => x.includes('/flights/explore'))).searchParams.get('dur'), '2');
+});

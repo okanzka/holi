@@ -2,7 +2,11 @@
    Ryanair (live) + all airlines live from Google Flights Explore (weekend trips, when the local server has a SerpApi key).
    Cheapest first, but one place per country first, so the list is varied (e.g. Morocco, Lebanon, Spain). */
 const IDEAS = {
-  KEY:'ideas.from', WHEN_KEY:'ideas.when', DAYS:30, MIN_N:2, MAX_N:7, COUNT:6, AHEAD:365,
+  KEY:'ideas.from', WHEN_KEY:'ideas.when', STAY_KEY:'ideas.stay', DAYS:30, MIN_N:2, MAX_N:7, LONG_N:14, COUNT:6, AHEAD:365,
+  /* the shortest stay to show, in nights (the "Nights" chips; 1 = any length); 2 by default, so 1-night hops are left out */
+  STAYS:[1,2,3,4,5,7],
+  stay(){ const n=+H.load(this.STAY_KEY,2); return this.STAYS.includes(n)?n:2; },
+  setStay(n){ H.save(this.STAY_KEY,n); },
   /* when to travel: leave and be back between these days from today; '30' is the default (2–7 nights), the others take any length */
   WHEN:{'30':[1,30],'7':[1,7],'7-15':[7,15],'15-30':[15,30]},
   preset(k){ return Object.prototype.hasOwnProperty.call(this.WHEN,k)?this.WHEN[k]:null; },
@@ -39,13 +43,20 @@ const IDEAS = {
     }
     const p=k!=='30'&&this.preset(k); return p?[H.add(t,p[0]),H.add(t,p[1])]:null;
   },
-  /* the search window: leave on or after the first day, be back by the last */
-  window(today,when){
+  /* the search window: leave on or after the first day, be back by the last.
+     stay = the shortest stay in nights (left out: 2–7 nights for the next 30 days, any length for the other choices) */
+  window(today,when,stay){
     const t=new Date(today||Date.now()); t.setHours(0,0,0,0);
     const r=this.range(t,when), span=(a,b,minN,maxN)=>({outFrom:H.fmt(a),outTo:H.fmt(H.add(b,-minN)),inFrom:H.fmt(H.add(a,minN)),inTo:H.fmt(b),minN,maxN});
-    return r?span(r[0],r[1],1,H.diff(r[0],r[1])):span(H.add(t,1),H.add(t,this.DAYS),this.MIN_N,this.MAX_N);
+    if(r) return span(r[0],r[1],stay||1,H.diff(r[0],r[1]));
+    const minN=stay||this.MIN_N;                                  // a week or more: up to two weeks instead of 7 nights
+    return span(H.add(t,1),H.add(t,this.DAYS),minN,minN>=this.MAX_N?this.LONG_N:this.MAX_N);
   },
-  describe(w){ return `leaving ${H.short(H.parse(w.outFrom))} – back by ${H.short(H.parse(w.inTo))}, `+(w.minN===this.MIN_N&&w.maxN===this.MAX_N?`${w.minN}–${w.maxN} nights`:'any length'); },
+  /* the chosen days are shorter than the shortest stay: nothing to search */
+  tooShort(w){ return w.minN>w.maxN; },
+  describe(w){ const full=H.diff(H.parse(w.outFrom),H.parse(w.inTo));
+    return `leaving ${H.short(H.parse(w.outFrom))} – back by ${H.short(H.parse(w.inTo))}, `+
+      (w.maxN>=full?(w.minN>1?`${w.minN}+ nights`:'any length'):w.minN===w.maxN?`${w.minN} nights`:`${w.minN}–${w.maxN} nights`); },
   nights(x){ return H.diff(H.parse(String(x.outDep).slice(0,10)),H.parse(String(x.inDep).slice(0,10))); },
   /* deals → the best `n`: valid round trips abroad inside the window w, cheapest per city, at most one per country
      (a second city of a country only when there are not enough countries) */
@@ -68,10 +79,12 @@ const IDEAS = {
   async google(fromCode,w,cur,signal){
     if(!await EXPLORE.available()) return [];
     const a=H.parse(w.outFrom), mid=H.add(a,Math.floor(H.diff(a,H.parse(w.inTo))/2)), day=x=>String(x).slice(0,10);
-    const list=await EXPLORE.deals({from:fromCode,month:mid.getMonth()+1,dur:1,currency:cur,signal});
+    const dur=w.minN>=4?2:1;                                      // 4+ nights: one-week trips instead of weekends
+    const list=await EXPLORE.deals({from:fromCode,month:mid.getMonth()+1,dur,currency:cur,signal});
     return list.filter(x=>x.inDep&&day(x.outDep)>=w.outFrom&&day(x.outDep)<=w.outTo&&day(x.inDep)<=w.inTo);
   },
   async find(fromCode,w,signal){
+    if(this.tooShort(w)) return [];
     const cur=H.trip().currency||'EUR', q={from:fromCode,...w,currency:cur,signal};
     const [ry,tp,g]=await Promise.all([
       RYANAIR.roundTrips(q).then(r=>r.map(x=>({...x,src:'ryanair',airline:'FR'}))).catch(()=>null),
@@ -107,13 +120,15 @@ document.addEventListener('DOMContentLoaded',()=>{
           <a class="btn primary sm" href="${H.esc(IDEAS.flightsUrl(d))}">See flights →</a></div>
       </div></article>`;
   async function load(){
-    const from=IDEAS.from(), signal=NET.begin('ideas'), w=IDEAS.window(null,IDEAS.current());
+    const from=IDEAS.from(), signal=NET.begin('ideas'), w=IDEAS.window(null,IDEAS.current(),IDEAS.stay());
     info.textContent=`From ${H.cityOf(from)}, ${IDEAS.describe(w)}.`;
+    if(IDEAS.tooShort(w)){ NET.cancel('ideas');
+      root.innerHTML=`<div class="empty" style="grid-column:1/-1">These days are too short for a stay of ${w.minN}+ nights. Pick fewer nights or other days.</div>`; return; }
     root.innerHTML=`<div class="loading" style="grid-column:1/-1">Looking for the best deals from ${H.esc(H.cityOf(from))}…</div>`;
     try{
       const list=await IDEAS.find(from,w,signal);
       root.innerHTML=list.length?list.map(card).join('')
-        :`<div class="empty" style="grid-column:1/-1">No round trips found from ${H.esc(H.cityOf(from))} between ${H.short(H.parse(w.outFrom))} and ${H.short(H.parse(w.inTo))}. Try other days or a bigger airport nearby.</div>`;
+        :`<div class="empty" style="grid-column:1/-1">No round trips${w.minN>1?` of ${w.minN}+ nights`:''} found from ${H.esc(H.cityOf(from))} between ${H.short(H.parse(w.outFrom))} and ${H.short(H.parse(w.inTo))}. Try ${w.minN>1?'fewer nights, ':''}other days or a bigger airport nearby.</div>`;
       root.querySelectorAll('[data-city]').forEach(el=>IDEAS.img(el.dataset.city).then(src=>{ if(src) el.style.backgroundImage=`url("${src.replace(/"/g,'%22')}"),linear-gradient(135deg,var(--lagoon),var(--sun-l))`; }));
     }catch(e){
       if(signal.aborted) return;
@@ -142,7 +157,11 @@ document.addEventListener('DOMContentLoaded',()=>{
   f.start.onchange=()=>{ limits(); const s=H.parse(f.start.value), e=H.parse(f.end.value);   // an end that no longer fits is cleared
     if(s&&e&&!(H.diff(s,e)>=1&&H.diff(s,e)<=IDEAS.DAYS)) f.end.value=''; go(true); };
   f.end.onchange=()=>go(true);
-  setAirport(f.from,IDEAS.from()); show(); limits();
+  /* the shortest stay: a tap searches again */
+  const stays=[...f.querySelectorAll('[data-stay]')];
+  const showStay=()=>{ const n=IDEAS.stay(); stays.forEach(b=>{ const on=+b.dataset.stay===n; b.classList.toggle('on',on); b.setAttribute('aria-pressed',on); }); };
+  stays.forEach(b=>b.onclick=()=>{ IDEAS.setStay(+b.dataset.stay); showStay(); go(); });
+  setAirport(f.from,IDEAS.from()); show(); showStay(); limits();
   f.onsubmit=e=>{ e.preventDefault(); go(); };
   load();
 });
