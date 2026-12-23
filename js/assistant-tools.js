@@ -73,7 +73,7 @@ async function runTool(name,input){
   if(name==='find_multi_city'){
     const r=await (input.last_stop?MULTI.viaLoop:MULTI.search)({from:String(input.home).toUpperCase(),last:input.last_stop?String(input.last_stop).toUpperCase():null,stops:input.stops===1?1:2,outFrom:clampDate(input.depart_from),outTo:clampDate(input.depart_to||input.depart_from),
       latest:clampDate(input.home_by),minN:input.min_nights||3,maxN:input.max_nights||5,currency:T.currency,must:input.must_visit?String(input.must_visit).toUpperCase():null});
-    return {airline:'Ryanair (live) + other airlines (recent prices, when available), prices per person for all flights of the route',travellers:(T.adults||1)+(T.children||0),found:r.itineraries.length,
+    return {airline:'Ryanair only (live prices); other airlines are not searched here, give make_links for them. Prices per person for all flights of the route',travellers:(T.adults||1)+(T.children||0),found:r.itineraries.length,
       routes:r.itineraries.slice(0,input.max_results||15).map(it=>({total_per_person:+it.total.toFixed(2),currency:it.cur,stops:it.stops,nights:it.nights,
         visa_per_stop:it.legs.slice(0,-1).map(l=>`${l.to}: ${VISA.info(l.to).label}`),
         legs:it.legs.map(l=>({from:l.from,to:l.to,depart:l.dep.replace('T',' ').slice(0,16),price:l.price,
@@ -87,7 +87,8 @@ async function runTool(name,input){
     const [out,back]=await Promise.all([RYANAIR.perDay(input.from,input.to,months,T.currency),RYANAIR.perDay(input.to,input.from,months,T.currency)]);
     const flat=o=>Object.fromEntries(Object.entries(o).sort().map(([d,v])=>[d,v.price]));
     const res={currency:(Object.values(out)[0]||Object.values(back)[0]||{}).cur||T.currency,outbound:flat(out),inbound:flat(back)};
-    if(!Object.keys(res.outbound).length&&!Object.keys(res.inbound).length) res.note='Ryanair has no flights on this route in these months.';
+    if(out[NET.FAILED]||back[NET.FAILED]) res.error='Could not reach Ryanair for some of these months. Try again in a minute.';   // not "no flights"
+    else if(!Object.keys(res.outbound).length&&!Object.keys(res.inbound).length) res.note='Ryanair has no flights on this route in these months.';
     return res;
   }
   if(name==='find_deals'){
@@ -118,9 +119,9 @@ async function runTool(name,input){
       from:d.origin,to:d.dest,city:d.destCity,country:d.country,
       depart:d.outDep.replace('T',' ').slice(0,16),return:d.inDep?d.inDep.replace('T',' ').slice(0,16):null,
       nights:d.inDep?H.diff(H.parse(d.outDep.slice(0,10)),H.parse(d.inDep.slice(0,10))):null,price_per_person:d.pp,currency:d.cur,airline:AIRLINES[H.alOf(d)]||H.alOf(d),stops:Math.max(d.stops||0,d.rstops||0),
-      price_type:d.src==='tp'?'recent Aviasales price (may change)':'live Ryanair price',book:d.src==='tp'?d.link:null,
+      price_type:d.src==='tp'?'cached price (may be sold out)':'live Ryanair price',book:d.src==='tp'?d.link:null,
       visa_turkish_passport:VISA.info(fromAny?d.origin:d.dest).label}));
-    return {airline:'Ryanair (live) + other airlines (recent prices, when available)',origins_checked:origins,travellers:(T.adults||1)+(T.children||0),found:best.size,
+    return {airline:'Ryanair only (live prices); other airlines are not searched here, give make_links for them',origins_checked:origins,travellers:(T.adults||1)+(T.children||0),found:best.size,
       deals,...(origins.length&&failed===origins.length?{error:'Could not reach Ryanair'}:{}),...(!deals.length?{note:'No Ryanair flights match. Try other dates, include_nearby, or a different origin.'}:{})};
   }
   throw new Error('Unknown tool '+name);

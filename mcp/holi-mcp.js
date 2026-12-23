@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const readline = require('readline');
-const { tpGet, hotelSearch } = require('../server.js');
+const { tpGet, hotelSearch, hotelFree } = require('../server.js');
 
 const ROOT = path.join(__dirname, '..');
 const VERSION = '1.0.0';
@@ -48,7 +48,7 @@ const { H, HEYBE_TOOLS } = loadSite();
 const SITE_TOOLS = HEYBE_TOOLS.TOOLS.filter(t => t.name !== 'get_my_trip');   // the saved trip lives in the browser
 const EXTRA_TOOLS = [
   { name: 'search_hotels',
-    description: 'Google Hotels prices (rating 7+) for one city and date range: name, type, price per night and total, rating, stars, amenities, link. Needs the SerpApi key.',
+    description: 'Hotel and hostel prices for one city and date range, cheapest first: Google Hotels (rating 7+, needs the SerpApi key) and free TripAdvisor prices, the same place once with its cheaper price. Name, type, price per night and total, rating, stars, amenities, link.',
     input_schema: { type: 'object', properties: {
       city: { type: 'string', description: 'City or area, e.g. "Lisbon" or "Palma de Mallorca old town"' },
       check_in: { type: 'string', description: 'YYYY-MM-DD' }, check_out: { type: 'string', description: 'YYYY-MM-DD' },
@@ -64,12 +64,20 @@ const TOOLS = [...SITE_TOOLS, ...EXTRA_TOOLS].map(t => ({ name: t.name, descript
 async function callTool(name, input){
   if (name === 'today') return { today: H.fmt(HEYBE_TOOLS.today()) };
   if (name === 'search_hotels') {
-    const r = await hotelSearch(new URLSearchParams({ q: input.city || '', ci: input.check_in || '', co: input.check_out || '',
-      adults: String(input.adults || 2), currency: input.currency || 'EUR' }));
-    const j = JSON.parse(r.body);
-    if (r.status !== 200) throw new Error(j.error || 'Hotel search failed (' + r.status + ')');
+    const q = new URLSearchParams({ q: input.city || '', ci: input.check_in || '', co: input.check_out || '',
+      adults: String(input.adults || 2), currency: input.currency || 'EUR' });
+    // both sources, as the Hotels page: Google Hotels (SerpApi) and the free TripAdvisor prices; either one is enough
+    const read = r => { try { return JSON.parse(r.body); } catch (e) { return {}; } };
+    const res = (await Promise.all([hotelSearch(q), hotelFree(q)])).map(r => ({ ok: r.status === 200, j: read(r) }));
+    if (!res.some(r => r.ok)) throw new Error(res[0].j.error || res[1].j.error || 'Hotel search failed');
+    // the same place once, with the cheaper price and that source's own details (never one site's price with another's link)
+    const key = h => String(h.name || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '') || String(h.name || '').toLowerCase();
+    const m = new Map();
+    res.filter(r => r.ok).flatMap(r => r.j.properties || []).forEach(h => { const k = key(h), o = m.get(k);
+      if (!o || (h.night && (!o.night || h.night < o.night))) m.set(k, h); });
+    const list = [...m.values()].sort((a, b) => (a.night || Infinity) - (b.night || Infinity));
     return { city: input.city, check_in: input.check_in, check_out: input.check_out,
-      hotels: j.properties.slice(0, input.max_results || 10).map(({ image, gps, ...h }) => h) };
+      hotels: list.slice(0, input.max_results || 10).map(({ image, gps, ...h }) => h) };
   }
   if (!SITE_TOOLS.some(t => t.name === name)) throw new Error('Unknown tool ' + name);
   return HEYBE_TOOLS.run(name, input);
@@ -87,7 +95,7 @@ async function handle(msg){
     case 'initialize':
       return ok(id, { protocolVersion: (params && params.protocolVersion) || '2025-06-18', capabilities: { tools: {} },
         serverInfo: { name: 'holi', version: VERSION },
-        instructions: 'Heybe travel tools: turn place names into codes with search_airports, then find_deals / route_calendar / find_multi_city for fares, search_hotels for hotels, make_links for booking links. Ryanair prices are live; other airlines are recent Aviasales prices.' });
+        instructions: 'Heybe travel tools: turn place names into codes with search_airports, then find_deals / route_calendar / find_multi_city for fares, search_hotels for hotels, make_links for booking links. Fares are Ryanair only (live); for other airlines give the make_links booking links (Google Flights and others).' });
     case 'ping': return ok(id, {});
     case 'tools/list': return ok(id, { tools: TOOLS });
     case 'tools/call': {

@@ -45,6 +45,20 @@ function send(res, status, body, type, origin){
 /* every cache keeps at most 500 answers, dropping the oldest: new keys cost nothing to ask for, so they must not fill the memory */
 const CACHE_MAX = 500;
 function remember(m, k, v){ m.delete(k); m.set(k, v); while (m.size > CACHE_MAX) m.delete(m.keys().next().value); }
+/* SerpApi searches on their way, by cache key: the same search asked again meanwhile (a second tap, the hotel list and the stay planner)
+   waits for that one instead of costing a search of its own; a browser giving up does not stop it */
+const running = new Map();
+function once(ck, fn){ let p = running.get(ck); if (!p) { p = fn().finally(() => running.delete(ck)); running.set(ck, p); } return p; }
+/* visitors through the public link (Tailscale Funnel): a few new SerpApi searches an hour, so nobody can empty the month in minutes;
+   answers from the cache and the home network do not count */
+const LINK_PER_HOUR = 20, linkSent = [];
+function linkOk(o){
+  if (!o || !o.link) return true;
+  const now = Date.now(); while (linkSent.length && now - linkSent[0] > 3600 * 1000) linkSent.shift();
+  if (linkSent.length >= LINK_PER_HOUR) return false;
+  linkSent.push(now); return true;
+}
+const LINK_BUSY = { error: 'Too many new price searches through this link in the last hour. Try again later, or use the prices already shown.' };
 const out = (status, obj) => ({ status, body: typeof obj === 'string' ? obj : JSON.stringify(obj) });
 
 /* Travelpayouts fares are other people's searches, often days old: a "deal" can be long sold out
@@ -73,7 +87,7 @@ async function tpGet(apiPath, search){                                    // api
    Hotel prices are kept no longer than flight prices: 6 hours here and 6 more in the browser showed 12-hour-old prices as live. */
 const HOTEL_TTL = 3600 * 1000;
 const hotelCache = new Map();
-async function hotelSearch(q){                                           // q: URLSearchParams with q, ci, co, adults, currency
+async function hotelSearch(q, o){                                        // q: URLSearchParams with q, ci, co, adults, currency; o.link: through the public link
   const key = serpKey();
   if (!key) return out(503, { error: 'No SerpApi key. Put it in serpapi.key next to server.js.' });
   const p = new URLSearchParams({ engine: 'google_hotels', q: (q.get('q')||'').slice(0,120), check_in_date: q.get('ci')||'', check_out_date: q.get('co')||'',
@@ -83,12 +97,14 @@ async function hotelSearch(q){                                           // q: U
     return out(400, { error: 'q, ci and co are required' });
   const ck = p.toString(), hit = hotelCache.get(ck);
   if (hit && Date.now() - hit.t < HOTEL_TTL) return out(200, hit.body);
+  return once(ck, async () => {
+  if (!linkOk(o)) return out(429, LINK_BUSY);
   p.set('api_key', key);
+  const back = spend();
   try {
     const r = await fetch('https://serpapi.com/search.json?' + p, { signal: AbortSignal.timeout(25000) });
     const j = await r.json();
-    if (!r.ok || j.error) return out(r.ok ? 502 : r.status, { error: j.error || ('SerpApi ' + r.status) });
-    spent();
+    if (!r.ok || j.error) { back(); return out(r.ok ? 502 : r.status, { error: j.error || ('SerpApi ' + r.status) }); }
     // pass on only what the page needs (and never the key): a small photo for the card, big ones and details for the place window
     const props = (j.properties || []).map(h => { const img = h.images || [], night = h.rate_per_night && h.rate_per_night.extracted_lowest;
       const prices = (h.prices || []).map(x => ({ source: x.source, night: x.rate_per_night && x.rate_per_night.extracted_lowest }))
@@ -108,7 +124,8 @@ async function hotelSearch(q){                                           // q: U
     const body = JSON.stringify({ ok: true, at: Date.now(), properties: props });   // at: when the prices were asked
     remember(hotelCache, ck, { t: Date.now(), body });
     return out(200, body);
-  } catch (e) { return out(502, { error: 'SerpApi unreachable: ' + e.message }); }
+  } catch (e) { back(); return out(502, { error: 'SerpApi unreachable: ' + e.message }); }
+  });
 }
 
 /* Free hotel and hostel prices, no key needed: Wikidata turns the city name into its TripAdvisor place id,
@@ -138,14 +155,17 @@ async function tripadvisorPlace(city){
   if (freePlace.has(k)) return freePlace.get(k);
   const wd = 'https://www.wikidata.org/w/api.php?';
   const s = await getJson(wd + new URLSearchParams({ action: 'wbsearchentities', search: city, language: 'en', type: 'item', limit: '5', format: 'json' }), 10000);
+  if (s.error) throw new Error('Wikidata: ' + (s.error.info || s.error.code || 'error'));   // not "no such place": ask again next time
   const ids = (s.search || []).map(x => x.id);
   let key = null;
   if (ids.length) {
-    const e = await getJson(wd + new URLSearchParams({ action: 'wbgetentities', ids: ids.join('|'), props: 'claims', format: 'json' }), 10000);
+    const e = await getJson(wd + new URLSearchParams({ action: 'wbgetentities', ids: ids.join('|'), props: 'claims|labels', languages: 'en', format: 'json' }), 10000);
+    if (e.error) throw new Error('Wikidata: ' + (e.error.info || e.error.code || 'error'));
     for (const id of ids) {                                               // first match that is a place on TripAdvisor
-      const c = e.entities && e.entities[id] && e.entities[id].claims && e.entities[id].claims.P3134;
+      const en = e.entities && e.entities[id], c = en && en.claims && en.claims.P3134;
       const m = String(c && c[0] && c[0].mainsnak && c[0].mainsnak.datavalue && c[0].mainsnak.datavalue.value || '').match(/^g?(\d+)$/);
-      if (m) { key = { key: 'g' + m[1], checked: false }; break; }
+      // its English name too: "Wien" and "Viyana" are "Vienna" on TripAdvisor's pages
+      if (m) { key = { key: 'g' + m[1], checked: false, en: plain(en.labels && en.labels.en && en.labels.en.value || '') }; break; }
     }
   }
   remember(freePlace, k, key);
@@ -183,7 +203,8 @@ async function hotelFree(q){                                             // q: U
     const l = await getJson(xo + 'list?' + new URLSearchParams({ location_key: place.key, limit: '60', sort: 'best_value' }), 15000);
     if (l.error || !l.result) return out(502, { error: (l.error && l.error.message) || 'Xotelo list failed' });
     // a Wikidata match can be a different place with the same name: the hotel pages must name this city
-    if (!place.checked && !(l.result.list || []).slice(0, 3).some(h => plain(String(h.url).split('-Reviews-')[1] || '').includes(plain(city)))) return empty;
+    const names = [plain(city), place.en].filter(Boolean);
+    if (!place.checked && names.length && !(l.result.list || []).slice(0, 3).some(h => { const t = plain(String(h.url).split('-Reviews-')[1] || ''); return names.some(n => t.includes(n)); })) return empty;   // no a–z name at all: nothing to compare
     // every hostel on the list (they are few) and the best-value hotels: `limit` (18) rate lookups at most
     const all = l.result.list || [], isHostel = h => /hostel/i.test(h.accommodation_type || '');
     const picked = (hotelsOnly ? all.filter(h => !isHostel(h)) : [...all.filter(isHostel).slice(0, 8), ...all.filter(h => !isHostel(h))]).slice(0, limit);
@@ -193,6 +214,7 @@ async function hotelFree(q){                                             // q: U
       let best = null; const rates = [];
       try {
         const r = await getJson(xo + 'rates?' + new URLSearchParams({ hotel_key: h.key, chk_in: ci, chk_out: co, currency: cur, adults }), 12000);
+        if (r.error || !r.result) throw new Error('no rates');            // Xotelo answers its errors as JSON
         const all = (r.result && r.result.rates || []).filter(x => x.rate > 0).map(x => ({ n: x.rate + (x.tax || 0), name: x.name }));
         all.forEach(x => rates.push({ source: x.name, night: Math.round(x.n) }));
         // the price shown is the cheapest on a site Book can open (Prestigia, ZenHotels... have no search link): else the cheapest
@@ -280,26 +302,31 @@ async function hotelCountry(q, search = hotelFree){
 
 /* Live fares for every airline (Google Flights through SerpApi): one search per date pair, cached for an hour */
 const flightCache = new Map();
-async function flightLive(q){                                            // q: URLSearchParams with from, to, dep, ret?, adults, currency, cabin?
+async function flightLive(q, o){                                         // q: URLSearchParams with from, to, dep, ret?, adults, children?, currency, cabin?
   const from = (q.get('from') || '').toUpperCase(), to = (q.get('to') || '').toUpperCase(), dep = q.get('dep') || '', ret = q.get('ret') || '';
   const isDate = v => /^\d{4}-\d{2}-\d{2}$/.test(v), isAp = v => /^[A-Z]{3}$/.test(v);
   if (!isAp(from) || !isAp(to) || !isDate(dep) || (ret && (!isDate(ret) || ret < dep)))
     return out(400, { error: 'from, to (airport codes) and dep are required; ret must be after dep' });
+  const adults = Math.max(1, Math.floor(+q.get('adults') || 1)), children = Math.max(0, Math.floor(+q.get('children') || 0));
+  if (adults + children > 9) return out(400, { error: 'Google Flights prices at most 9 travellers at once' });   // not 9 priced and labelled for 10
   const key = serpKey();
   if (!key) return out(503, { error: 'No SerpApi key. Put it in serpapi.key next to server.js.' });
   const p = new URLSearchParams({ engine: 'google_flights', departure_id: from, arrival_id: to, outbound_date: dep, type: ret ? '1' : '2',
-    adults: String(Math.min(9, Math.max(1, +q.get('adults') || 1))), currency: (q.get('currency') || 'EUR').toUpperCase().slice(0, 3), hl: 'en', gl: 'de' });
+    adults: String(adults), currency: (q.get('currency') || 'EUR').toUpperCase().slice(0, 3), hl: 'en', gl: 'de' });
+  if (children) p.set('children', String(children));                     // child fares, not adults'
   if (ret) p.set('return_date', ret);
   const cabin = { premium_economy: '2', business: '3', first: '4' }[q.get('cabin')];
   if (cabin) p.set('travel_class', cabin);
   const ck = p.toString(), hit = flightCache.get(ck);
   if (hit && Date.now() - hit.t < 3600 * 1000) return out(200, hit.body);
+  return once(ck, async () => {
+  if (!linkOk(o)) return out(429, LINK_BUSY);
   p.set('api_key', key);
+  const back = spend();
   try {
     const r = await fetch('https://serpapi.com/search.json?' + p, { signal: AbortSignal.timeout(30000) });
     const j = await r.json();
-    if (!r.ok || j.error) return out(r.ok ? 502 : r.status, { error: j.error || ('SerpApi ' + r.status) });
-    spent();
+    if (!r.ok || j.error) { back(); return out(r.ok ? 502 : r.status, { error: j.error || ('SerpApi ' + r.status) }); }
     const flights = [...(j.best_flights || []), ...(j.other_flights || [])].filter(f => f.price).map(f => ({
       price: f.price, duration: f.total_duration || null, stops: Math.max(0, (f.flights || []).length - 1),
       airlines: [...new Set((f.flights || []).map(l => l.airline).filter(Boolean))],
@@ -312,23 +339,29 @@ async function flightLive(q){                                            // q: U
       level: pi.price_level || null, typical: pi.typical_price_range || null, at: Date.now() });
     remember(flightCache, ck, { t: Date.now(), body });
     return out(200, body);
-  } catch (e) { return out(502, { error: 'SerpApi unreachable: ' + e.message }); }
+  } catch (e) { back(); return out(502, { error: 'SerpApi unreachable: ' + e.message }); }
+  });
 }
 
 /* every destination's cheapest flight from one airport, all airlines, live from Google Flights "Explore" (SerpApi): one search for the whole map.
    Exact dates (dep, ret) or a month of short trips (month 1–12, dur 1 = weekend, 2 = one week, 3 = two weeks). Prices are for one adult. */
 const exploreCache = new Map();
 const EXPLORE_RESERVE = 30;                                               // searches kept back each month for hotels and the "Live price" button
-let usageCache = null;
-function spent(){ if (usageCache && usageCache.left != null) usageCache.left--; }   // after every SerpApi search: the reserves must see it
-async function serpLeft(){                                                // searches left this month, asked at most every 5 minutes
-  if (usageCache && Date.now() - usageCache.t < 5 * 60 * 1000) return usageCache.left;
-  let left = null;
-  try { const j = JSON.parse((await serpUsage()).body); if (j.ok && j.left != null) left = j.left; } catch (e) {}
-  usageCache = { t: Date.now(), left };
-  return left;
+let usageCache = null, usageAsk = null;
+/* a search counts when it is sent, so searches at once all see it and cannot all slip past a reserve; one that fails is given back */
+function spend(){
+  if (usageCache && usageCache.left != null) usageCache.left--;
+  let done = false; return () => { if (!done && usageCache && usageCache.left != null) { done = true; usageCache.left++; } };
 }
-async function flightExplore(q){                                          // q: URLSearchParams with from, dep + ret? or month + dur, currency, cabin?, direct?
+async function serpLeft(){                                                // searches left this month, asked at most every 5 minutes (once at a time)
+  if (!(usageCache && Date.now() - usageCache.t < 5 * 60 * 1000))
+    await (usageAsk || (usageAsk = (async () => { let left = null;
+      try { const j = JSON.parse((await serpUsage()).body); if (j.ok && j.left != null) left = j.left; } catch (e) {}
+      usageCache = { t: Date.now(), left }; })().finally(() => { usageAsk = null; })));
+  return usageCache ? usageCache.left : null;
+}
+const leftNow = () => usageCache ? usageCache.left : null;              // read right before spend(): another search may have counted meanwhile
+async function flightExplore(q, o){                                      // q: URLSearchParams with from, dep + ret? or month + dur, currency, cabin?, direct?
   const from = (q.get('from') || '').toUpperCase(), dep = q.get('dep') || '', ret = q.get('ret') || '';
   const month = +q.get('month') || 0, dur = +q.get('dur') || 0;
   const isDate = v => /^\d{4}-\d{2}-\d{2}$/.test(v), isAp = v => /^[A-Z]{3}$/.test(v);
@@ -345,14 +378,16 @@ async function flightExplore(q){                                          // q: 
   if (q.get('direct') === '1') p.set('stops', '1');
   const ck = p.toString(), hit = exploreCache.get(ck);
   if (hit && Date.now() - hit.t < 3600 * 1000) return out(200, hit.body);
-  const left = await serpLeft();
+  return once(ck, async () => {
+  await serpLeft(); const left = leftNow();
   if (left != null && left < EXPLORE_RESERVE) return out(429, { error: `Only ${left} SerpApi searches left this month: they are kept for hotels and the Live price button.` });
+  if (!linkOk(o)) return out(429, LINK_BUSY);
   p.set('api_key', key);
+  const back = spend();
   try {
     const r = await fetch('https://serpapi.com/search.json?' + p, { signal: AbortSignal.timeout(30000) });
     const j = await r.json();
-    if (!r.ok || j.error) return out(r.ok ? 502 : r.status, { error: j.error || ('SerpApi ' + r.status) });
-    spent();
+    if (!r.ok || j.error) { back(); return out(r.ok ? 502 : r.status, { error: j.error || ('SerpApi ' + r.status) }); }
     const seen = new Set();
     const deals = (j.destinations || []).map(d => ({
       dest: String((d.destination_airport || {}).code || ''), city: d.name || '', country: d.country || '',
@@ -364,7 +399,8 @@ async function flightExplore(q){                                          // q: 
     const body = JSON.stringify({ ok: true, currency: cur, at: Date.now(), deals });
     remember(exploreCache, ck, { t: Date.now(), body });
     return out(200, body);
-  } catch (e) { return out(502, { error: 'SerpApi unreachable: ' + e.message }); }
+  } catch (e) { back(); return out(502, { error: 'SerpApi unreachable: ' + e.message }); }
+  });
 }
 
 /* Book for a Google Hotels place: a redirect to its cheapest offer on a booking site, with the dates
@@ -374,7 +410,7 @@ const goCache = new Map();
 const BOOK_RESERVE = 10;                                                  // searches kept back each month for the hotel lists
 const GOOGLE_PLACE = /^https:\/\/www\.google\.com\/travel\/hotels\/entity\/[\w-]+(\/prices)?(\?[\w.~%=&-]*)?$/;
 const go = location => ({ status: 302, body: '', location });
-async function hotelGo(q){                                                // q: URLSearchParams with token, q, ci, co, adults, currency, fb
+async function hotelGo(q, opt){                                          // q: URLSearchParams with token, q, ci, co, adults, currency, fb; opt.link: public link
   const token = q.get('token') || '', ci = q.get('ci') || '', co = q.get('co') || '';
   const fb = GOOGLE_PLACE.test(q.get('fb') || '') ? q.get('fb') : 'https://www.google.com/travel/hotels';
   const isDate = v => /^\d{4}-\d{2}-\d{2}$/.test(v);
@@ -384,14 +420,15 @@ async function hotelGo(q){                                                // q: 
     check_in_date: ci, check_out_date: co, adults: String(Math.min(9, +q.get('adults') || 2)), currency: /^[A-Z]{3}$/.test(q.get('currency') || '') ? q.get('currency') : 'EUR', gl: 'de', hl: 'en' });   // the page's currency, so the offer opens in it
   const ck = p.toString(), hit = goCache.get(ck);
   if (hit && Date.now() - hit.t < 3600 * 1000) return go(hit.url);
-  const left = await serpLeft();
-  if (left != null && left < BOOK_RESERVE) return go(fb);
+  return once('go:' + ck, async () => {
+  await serpLeft(); const left = leftNow();
+  if ((left != null && left < BOOK_RESERVE) || !linkOk(opt)) return go(fb);
   p.set('api_key', key);
+  const back = spend();
   try {
     const r = await fetch('https://serpapi.com/search.json?' + p, { signal: AbortSignal.timeout(20000) });
     const j = await r.json();
-    if (!r.ok || j.error) return go(fb);
-    spent();
+    if (!r.ok || j.error) { back(); return go(fb); }
     const night = x => +((x.rate_per_night || {}).extracted_lowest) || 0;
     const best = list => (list || []).filter(x => x && /^https:\/\/[!-~]+$/.test(x.link || '') && night(x) > 0)       // a header-safe link only
       .sort((a, b) => night(a) - night(b))[0];
@@ -399,7 +436,8 @@ async function hotelGo(q){                                                // q: 
     const url = o ? o.link : fb;
     remember(goCache, ck, { t: Date.now(), url });
     return go(url);
-  } catch (e) { return go(fb); }
+  } catch (e) { back(); return go(fb); }
+  });
 }
 
 /* how much of the monthly SerpApi quota is left (the account page itself is free) */
@@ -448,23 +486,25 @@ function openBrowser(){
   exec(cmd, () => {});
 }
 
-module.exports = { corsOrigin, tpGet, hotelSearch, hotelGo, hotelFree, hotelCountry, countryCities, cityGeo, flightLive, flightExplore, serpUsage, resolveFile, TYPES };
+module.exports = { corsOrigin, tpGet, hotelSearch, hotelGo, hotelFree, hotelCountry, countryCities, cityGeo, flightLive, flightExplore, serpUsage, resolveFile, TYPES, LINK_PER_HOUR };
 if (require.main !== module) return;                                      // required as a library: don't start the server
 
 const reply = (res, p, req) => p.then(r => r.location ? (res.writeHead(r.status, { Location: r.location, 'Cache-Control': 'no-store' }), res.end())
   : send(res, r.status, r.body, null, corsOrigin(req.headers.origin)));
+// through the public link (Tailscale Funnel adds x-forwarded-for; own Tailscale devices carry a login), as stats.js counts it
+const viaLink = req => ({ link: !!(req.headers['x-forwarded-for'] && !req.headers['tailscale-user-login']) });
 const server = http.createServer((req, res) => {
   let url;
   try { url = new URL(req.url, 'http://localhost'); } catch (e) { return send(res, 400, 'Bad request', 'text/plain'); }
   if (req.method !== 'GET') return send(res, 405, 'Method not allowed', 'text/plain');
   if (url.pathname.startsWith('/tp/')) return reply(res, tpGet(url.pathname.slice(3), url.search), req);
-  if (url.pathname === '/hotels/search') return reply(res, hotelSearch(url.searchParams), req);
-  if (url.pathname === '/hotels/go') return reply(res, hotelGo(url.searchParams), req);
+  if (url.pathname === '/hotels/search') return reply(res, hotelSearch(url.searchParams, viaLink(req)), req);
+  if (url.pathname === '/hotels/go') return reply(res, hotelGo(url.searchParams, viaLink(req)), req);
   if (url.pathname === '/hotels/free') return reply(res, hotelFree(url.searchParams), req);
   if (url.pathname === '/hotels/country') return reply(res, hotelCountry(url.searchParams), req);
   if (url.pathname === '/geo/city') return reply(res, cityGeo(url.searchParams), req);
-  if (url.pathname === '/flights/live') return reply(res, flightLive(url.searchParams), req);
-  if (url.pathname === '/flights/explore') return reply(res, flightExplore(url.searchParams), req);
+  if (url.pathname === '/flights/live') return reply(res, flightLive(url.searchParams, viaLink(req)), req);
+  if (url.pathname === '/flights/explore') return reply(res, flightExplore(url.searchParams, viaLink(req)), req);
   if (url.pathname === '/serpapi/usage') return reply(res, serpUsage(), req);
   serveFile(req, res, url);
 });
