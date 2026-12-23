@@ -36,8 +36,9 @@ const opts=(dep,ret,to)=>({from:T.from,to:to||T.to,dep,ret,adults:T.adults,child
 /* =====================================================================
    ANYWHERE MODE — live Ryanair round trips to every destination
    ===================================================================== */
+let autoAgain=false, lastG={key:'',at:0,res:[]};   // Google deals of the last search: a tab coming back reuses them for an hour (no new SerpApi search)
 async function loadAnywhere(){
-  const r=range();
+  const r=range(), auto=autoAgain;
   const key=JSON.stringify([T.from,T.to,T.tripType,r,T.minNights,T.currency,T.nearby,T.direct,T.cabin]);
   if(any.key===key) return;
   any={key,deals:[],loading:true,error:null,origins:[]}; renderAnywhere();
@@ -60,11 +61,19 @@ async function loadAnywhere(){
     catch(e){ res.push({ok:false}); } } }));
   // every airline, live: Google Flights Explore for your exact dates (local server only; one search per airport, so not from a whole country)
   const gNights=T.tripType==='rt'?H.diff(H.parse(T.start),H.parse(T.end)):0;   // Google prices your exact dates: too short for the shortest stay, skip it
-  if(!fromAny&&!fromCountry&&!(T.minNights&&gNights<T.minNights)&&await EXPLORE.available()){
+  if(!fromAny&&!fromCountry&&!(T.tripType==='rt'&&T.minNights&&gNights<T.minNights)&&await EXPLORE.available()){   // one way: Shortest stay is only for the budget
     const rt=T.tripType==='rt';
-    await pool(EXPLORE.origins(T.from,T.nearby),2,async o=>{ res.push({ok:true,g:true,v:await EXPLORE.deals({from:o,dep:T.start,ret:rt?T.end:null,
-      currency:T.currency,cabin:T.cabin,direct:!!T.direct,signal})}); },signal);
-    QUOTA.refresh();
+    // Ryanair has no prices in some currencies (TRY): it answers in EUR, so Google is asked in the same currency and the prices compare
+    const ry=res.find(x=>x.ok&&x.v.length), cur=(ry&&ry.v[0].cur)||T.currency;
+    const gKey=JSON.stringify([key,cur]);
+    if(auto&&lastG.key===gKey&&Date.now()-lastG.at<3600e3) res.push(...lastG.res);   // back to an open tab: no new Google search within the hour
+    else if(!auto){
+      const g=[];
+      await pool(EXPLORE.origins(T.from,T.nearby),2,async o=>{ g.push({ok:true,g:true,v:await EXPLORE.deals({from:o,dep:T.start,ret:rt?T.end:null,
+        currency:cur,cabin:T.cabin,direct:!!T.direct,signal})}); },signal);
+      res.push(...g); if(g.length) lastG={key:gKey,at:Date.now(),res:g};
+      QUOTA.refresh();
+    }
   }
   // every other airline (Travelpayouts, cached prices) when the local server is running
   if(await TP.available()){
@@ -113,12 +122,12 @@ function priced(d){
   const live=bud.stays.get(stayKey(d)), est=BUDGET.estimate((AP.byCode(d.dest)||{}).cc,d.cur);
   d.stay=live&&live.night?{night:live.night,src:'live'}:est?{night:est,src:'est'}:null;
   const t=BUDGET.total(d,d.stay,T); d.stayTotal=t.stay; d.tripTotal=t.total; d.stayNights=t.nights; return d; }
-const fits=d=>!budgetOn()||priced(d).tripTotal<=T.budget;
-const cost=d=>budgetOn()?d.tripTotal:d.pp;           // what "cheapest" sorts by
+const fits=d=>!budgetOn()||d.cur!==T.currency||priced(d).tripTotal<=T.budget;   // a TRY budget says nothing about a EUR price
+const cost=d=>budgetOn()&&d.cur===T.currency?d.tripTotal:d.pp;   // what "cheapest" sorts by (the budget's trip total only in its own currency)
 const stayLine=d=>`<div class="meta">✈️ ${H.money(d.total,d.cur)} + 🏨 ${d.stayTotal!=null
     ?`${H.money(d.stayTotal,d.cur)} <span class="fn">${d.stayNights} night${d.stayNights>1?'s':''} · ${d.stay.src==='live'?'live price':'estimate'}</span>`
     :'<span class="fn">stay price unknown</span>'}</div>
-  <div class="meta"><b>≈ ${H.money(d.tripTotal,d.cur)}</b> trip total · budget ${H.money(T.budget,d.cur)}</div>`;
+  <div class="meta"><b>≈ ${H.money(d.tripTotal,d.cur)}</b> trip total${d.cur===T.currency?` · budget ${H.money(T.budget,d.cur)}`:''}</div>`;
 /* ask the free hotel source for the cheapest night in the 10 cities most likely to fit (one lookup per city and dates) */
 async function fillStays(list){
   if(!budgetOn()) return;
@@ -155,6 +164,7 @@ function renderAnywhere(){
   const origNames=fromAny?H.count(any.origins.length,'city','cities'):fromCountry?`${H.count(any.origins.length,'airport')} in ${H.cityOf(T.from)}`:any.origins.join(', ');
   $('#anySub').textContent = all.length
     ? `${all.length} option${all.length>1?'s':''}${hidden?` (${hidden} hidden by the visa filter)`:''} found from ${origNames}${T.to!=='ANY'?' to '+H.cityOf(T.to):''}, leaving ${H.short(H.parse(r.outFrom))}–${H.short(H.parse(r.outTo))}${T.tripType==='rt'?`, returning ${H.short(H.parse(r.inFrom))}–${H.short(H.parse(r.inTo))}`:''}. Prices per person.`
+      +(any.deals.some(d=>d.cur&&d.cur!==T.currency)?` Ryanair has no prices in ${T.currency}, so these are in ${any.deals.find(d=>d.cur!==T.currency).cur}; the budget and max price are not applied.`:'')
       +(budgetOn()?` Budget ${H.money(T.budget)} for flight + stay, ${pax()} traveller${pax()>1?'s':''}${over?` (${over} over budget hidden)`:''}. Stay: average of the 3 cheapest live prices where found, otherwise an estimate.`:'')
     : '';
   if(!all.length&&cand.length){
@@ -256,7 +266,7 @@ const altLine=d=>{ const a=d.alt; if(!a) return '';
 
 function renderDealList(){
   const q=AP.norm($('#qDest').value.trim()), max=parseFloat($('#qMax').value), sort=$('#qSort').value;
-  let L=shown().filter(d=>VISA.pass(d.pCode)&&alOk(d)&&(!q||AP.norm(`${d.pCity} ${d.pCountry} ${d.pCode}`).includes(q))&&(isNaN(max)||d.pp<=max)&&fits(d));
+  let L=shown().filter(d=>VISA.pass(d.pCode)&&alOk(d)&&(!q||AP.norm(`${d.pCity} ${d.pCountry} ${d.pCode}`).includes(q))&&(isNaN(max)||d.cur!==T.currency||d.pp<=max)&&fits(d));
   L.sort(sort==='fit'?(a,b)=>a.fit-b.fit||cost(a)-cost(b):sort==='name'?(a,b)=>a.pCity.localeCompare(b.pCity):(a,b)=>cost(a)-cost(b));
   if(!L.length){ $('#deals').innerHTML='<div class="empty">Nothing matches these filters.</div>'; return; }
   $('#deals').innerHTML=L.map(d=>`<div class="deal">
@@ -386,7 +396,7 @@ function renderMatrix(C){
 
 /* live price for one date pair, every airline: Google Flights through SerpApi on the local server (1 search from the monthly quota) */
 const liveRes={}, livePending=new Set();
-const liveKey=c=>[T.from,T.to,c.ds,c.rs||'',pax(),T.currency,T.cabin].join('|');   // everything the price depends on
+const liveKey=c=>[T.from,T.to,c.ds,c.rs||'',T.adults||1,T.children||0,T.currency,T.cabin].join('|');   // everything the price depends on
 async function liveQuota(){ try{ const r=await NET.json('/serpapi/usage',{},8000);
   if(r.ok&&r.data&&r.data.ok&&r.data.left!=null) $('#liveQuota').textContent=`Google Flights, right now. ${r.data.left} of ${r.data.limit} live searches left this month.`; }catch(e){} }
 function liveHtml(d){
@@ -405,7 +415,7 @@ function liveSetup(c){
   $('#liveBtn').onclick=async()=>{
     if(livePending.has(k)) return; livePending.add(k); $('#liveRes').innerHTML='<p class="sub">Asking Google Flights…</p>';
     let html;
-    try{ const r=await NET.json('/flights/live?'+new URLSearchParams({from:T.from,to:T.to,dep:c.ds,ret:c.rs||'',adults:pax(),currency:T.currency,cabin:T.cabin}),{},35000);
+    try{ const r=await NET.json('/flights/live?'+new URLSearchParams({from:T.from,to:T.to,dep:c.ds,ret:c.rs||'',adults:T.adults||1,children:T.children||0,currency:T.currency,cabin:T.cabin}),{},35000);
       if(!r.ok||!r.data||!r.data.ok) throw Object.assign(new Error((r.data&&r.data.error)||'HTTP '+r.status),{status:r.status});
       liveRes[k]=r.data; html=liveHtml(r.data); liveQuota(); QUOTA.refresh();
     }catch(e){
@@ -750,10 +760,11 @@ function ensureMonths(a,b,dates){
   const k=legKey(a,b); cal.data[k]=cal.data[k]||{};
   const months=[...new Set(dates.map(d=>d.slice(0,7)))].filter(m=>!cal.loaded.has(k+m)&&!cal.pending.has(k+m)&&!cal.failed.has(k+m));
   if(!months.length) return;
-  months.forEach(m=>{ cal.pending.add(k+m);   // one month per call: a month that fails must not hide behind one that loaded
+  months.forEach(m=>{ cal.pending.add(k+m); const pend=cal.pending;   // one month per call: a month that fails must not hide behind one that loaded
     FARES.perDay(a,b,[m+'-01'],T.currency,!!T.direct).then(res=>{
+      if(pend!==cal.pending) return;   // a Search started over meanwhile: this answer is for a calendar that is gone
       const failed=!!res[NET.FAILED];   // timed out: show "try again", not "no flight"
-      Object.assign(cal.data[k],res); cal.pending.delete(k+m); (failed?cal.failed:cal.loaded).add(k+m); renderCal(); }); });
+      Object.assign(cal.data[k]=cal.data[k]||{},res); cal.pending.delete(k+m); (failed?cal.failed:cal.loaded).add(k+m); renderCal(); }); });
 }
 function dayInfo(a,b,ds){
   const k=legKey(a,b), m=ds.slice(0,7);
@@ -894,7 +905,8 @@ function stopOthers(keep){
 /* forget the last searches, so the next render asks again (cached answers still make it quick) */
 /* Search: everything is asked again (Ryanair per-day fares younger than 10 minutes still come from memory, so it stays quick) */
 let searchedAt=Date.now();
-function searchAgain(){ any.key=''; live.key=''; mc.key=''; meet.key=''; mine.key=''; cal.data={}; cal.loaded=new Set(); cal.failed.clear(); searchedAt=Date.now(); }
+function searchAgain(){ any.key=''; live.key=''; mc.key=''; meet.key=''; mine.key=''; cal.data={}; cal.loaded=new Set(); cal.pending=new Set(); cal.failed.clear();
+  Object.keys(liveRes).forEach(k=>delete liveRes[k]); searchedAt=Date.now(); }   // Google's live prices are asked again too, not shown from before
 const quiet=e=>{ if(!/cancelled/.test(e&&e.message)) console.warn(e); };   // a superseded search is not an error
 function render(){
   T=H.trip(); flex=T.flex; tripType=T.tripType;
@@ -931,7 +943,7 @@ function render(){
 
 document.addEventListener('DOMContentLoaded',()=>{
   // a tab left open (phone, home-screen app) showed old fares as live: back after 10 minutes, the prices are asked again
-  const again=()=>{ if(document.visibilityState==='hidden'||Date.now()-searchedAt<=10*60e3) return; searchAgain(); render(); };
+  const again=()=>{ if(document.visibilityState==='hidden'||Date.now()-searchedAt<=10*60e3) return; searchAgain(); autoAgain=true; try{ render(); }finally{ autoAgain=false; } };
   document.addEventListener('visibilitychange',again); window.addEventListener('pageshow',e=>{ if(e.persisted) again(); });
   const qp=new URLSearchParams(location.search), patch={};
   Object.assign(patch,H.fixDates(H.urlPatch(qp),H.trip()));

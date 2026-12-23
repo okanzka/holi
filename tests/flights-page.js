@@ -16,14 +16,15 @@ class El {
 }
 
 function make({ fetch, store = new Map(), protocol = 'http:' } = {}){
-  const els = {}, handlers = [];
+  const els = {}, handlers = [], on = {};
   const btns = (vals) => vals.map(v => { const b = new El('btn'); b.dataset.v = String(v); return b; });
   const lists = { '#tripType button': btns(['rt', 'ow', 'mc', 'via', 'open', 'meet', 'legs', 'route']), '#flexPills button': btns([0, 1, 2, 3, 4]), '#calView button': btns(['week', 'month']) };
   const form = new El('#f');
   ['from', 'to', 'start', 'end', 'adults', 'children', 'cabin', 'currency', 'minNights', 'budget', 'nearby', 'direct'].forEach(k => form[k] = new El('f.' + k));
   els['#f'] = form;
   const document = {
-    addEventListener(t, fn){ if (t === 'DOMContentLoaded') handlers.push(fn); },
+    addEventListener(t, fn){ if (t === 'DOMContentLoaded') handlers.push(fn); else (on[t] = on[t] || []).push(fn); },
+    visibilityState: 'visible',
     querySelector(s){ return els[s] || (els[s] = new El(s)); },
     querySelectorAll(s){ return lists[s] || []; },
     getElementById(id){ return this.querySelector('#' + id); },
@@ -43,7 +44,8 @@ function make({ fetch, store = new Map(), protocol = 'http:' } = {}){
   const X = ctx.__x;
 
   X.H.toast = m => toasts.push(m);
-  return { ctx, X, els, form, lists, $: s => document.querySelector(s), start(){ handlers[handlers.length - 1](); }, toasts, store };
+  return { ctx, X, els, form, lists, $: s => document.querySelector(s), start(){ handlers[handlers.length - 1](); }, toasts, store,
+    fire: t => (on[t] || []).forEach(f => f({ type: t })), document };
 }
 const tick = (ms = 30) => new Promise(r => setTimeout(r, ms));
 module.exports = { make, El, tick, REPO };
