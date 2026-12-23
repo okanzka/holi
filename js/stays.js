@@ -37,9 +37,11 @@ const STAYS = {
   /* save the plan and open the hotels page; `flights` = [{from,to,dep,ret?,url}] to book with the stays */
   start({cities,flightPP,cur,label,flights}){
     if(!cities||!cities.length){ H.toast('No nights to book on this trip'); return; }
-    const t=H.trip();
-    this.save({cities,flightPP:flightPP||null,cur:cur||t.currency,label:label||cities.map(c=>c.city).join(' → '),flights:flights||[],booked:{},
-      adults:t.adults||1,children:t.children||0,picks:[],step:0,kind:'both',created:Date.now()});
+    const t=H.trip(), old=this.plan();
+    // 🏨 on the same trip again (back from Flights): the stays chosen and the "Booked" marks stay
+    const same=!!old&&old.cities.length===cities.length&&old.cities.every((c,i)=>c.code===cities[i].code&&c.ci===cities[i].ci&&c.co===cities[i].co);
+    this.save({cities,flightPP:flightPP||null,cur:cur||t.currency,label:label||cities.map(c=>c.city).join(' → '),flights:flights||[],booked:same&&old.booked||{},
+      adults:t.adults||1,children:t.children||0,picks:same?old.picks:[],step:same&&old.step||0,kind:same&&old.kind||'both',created:Date.now()});
     location.href='hotels.html#stays';
   },
 
@@ -79,7 +81,7 @@ const STAYS = {
   /* one list from several sources: the same place is kept once, with the cheaper source's price — and that source's site and way to book,
      never another's (a Google €70 once showed as "cheapest on Booking.com", where it cost €85) — and whatever details either source has */
   merge(...lists){
-    const m=new Map(), key=p=>AP.norm(p.name).replace(/[^a-z0-9]/g,'')||String(p.name||'').toLowerCase().trim(), PRICE=['night','total','source','prices','token'];   // Greek or Cyrillic names have no a–z: keep them apart
+    const m=new Map(), key=p=>AP.norm(p.name).replace(/[^\p{L}\p{N}]/gu,'')||String(p.name||'').toLowerCase().trim(), PRICE=['night','total','source','prices','token'];   // letters of every script count: "Hotel Αθήνα" is not "Hotel Πλάκα"
     const cheaper=(a,b)=>a.total&&b.total?a.total<b.total:(a.night||Infinity)<(b.night||Infinity);   // the whole stay when both have it
     lists.flat().forEach(p=>{ const k=key(p), o=m.get(k);
       if(!o){ m.set(k,{...p}); return; }
@@ -371,6 +373,7 @@ function wireCosts(box,cur,rerender){
 }
 
 async function fillSuggestions(grid,c,P,choose){
+  if(c.ci<H.fmt(new Date())){ grid.innerHTML='<div class="empty" style="grid-column:1/-1">These dates have passed. Search the flights again for new dates.</div>'; return; }
   if(!(await STAYS.available())){
     grid.innerHTML=location.protocol==='about:'
       ? `<div class="empty" style="grid-column:1/-1">ℹ️ Hotel suggestions with prices need the local server, so they show only on the computer running <code>start.bat</code>.<br>Here, open one of the sites below, pick a place, and enter it; the totals still work.</div>`
@@ -379,7 +382,7 @@ async function fillSuggestions(grid,c,P,choose){
   }
   const ctrP=STAYS.centre(c.city+(c.cc?', '+c.cc:''));                 // asked while the hotels load
   let props;
-  try{ props=await STAYS.search(c,P.adults,P.cur); }
+  try{ props=await STAYS.search(c,Math.min(9,(P.adults||1)+(P.children||0)),P.cur); }   // a family's stay is priced for everyone, as the per-person split counts them
   catch(e){ if(grid.isConnected) grid.innerHTML=`<div class="empty" style="grid-column:1/-1">Could not load suggestions: ${H.esc(e.message)}. Use the sites below instead.</div>`; return; }
   const kind=P.kind||'both', short=STAYS.pick(props,kind,c.nights,12), full=STAYS.pick(props,kind,c.nights,36);
   if(!short.length){ grid.innerHTML=`<div class="empty" style="grid-column:1/-1">No ${kind==='hostel'?'hostels':kind==='hotel'?'hotels':'places'} found for these dates. Try another filter or the sites below.</div>`; return; }

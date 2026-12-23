@@ -286,7 +286,7 @@ function renderDealList(){
 function bindDealButtons(root){
   root.querySelectorAll('[data-route]').forEach(b=>b.onclick=()=>{
     const code=b.dataset.route, org=b.dataset.origin; setAirport($('#f').to,code); setAirport($('#f').from,org);
-    H.setTrip({from:org,to:code,city:H.hotelCity(code)}); selected=null; render(); window.scrollTo({top:0,behavior:'smooth'});
+    H.setTrip({from:org,to:code,city:H.hotelCity(code),chosen:null}); selected=null; render(); window.scrollTo({top:0,behavior:'smooth'});
   });
   root.querySelectorAll('[data-hotel]').forEach(b=>b.onclick=()=>{
     const d=shown().find(x=>x.key===b.dataset.hotel); if(!d) return;
@@ -834,6 +834,7 @@ function pickDay(which,ds){
     patch.start=ds; cal.outAnchor=ds;
     if(T.tripType==='rt' && T.end<=ds){ const n=Math.max(1,H.diff(H.parse(T.start),H.parse(T.end))); patch.end=H.fmt(H.add(H.parse(ds),n)); cal.backAnchor=patch.end; cal.backMonth=patch.end.slice(0,7); }
   } else { patch.end=ds; cal.backAnchor=ds; }
+  patch.chosen=null;   // a deal's dates picked before are not this trip's: Hotels takes these
   H.setTrip(patch); f.start.value=H.trip().start; f.end.value=H.trip().end;
   selected=null; $('#detail').classList.remove('show'); render();
 }
@@ -1058,7 +1059,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       viaPatch={viaMid:vm&&vm!=='ANY'?vm:null,viaLast:vl};
       if(tripType==='open'){ const ve=endCode(); if(!ve) return; if(ve===vl&&ve!=='ANY'){ H.toast('B must be different from the last stop'); $('#viaEnd').focus(); return; } viaPatch.viaEnd=ve; }
     }
-    H.setTrip({...viaPatch,...meetPatch,from,to:tripType==='meet'?(to||'ANY'):(to||T.to),city:H.hotelCity(to||T.to),start:f.start.value,end:f.end.value,flex,tripType,nearby:f.nearby.checked,
+    H.setTrip({...viaPatch,...meetPatch,chosen:null,from,to:tripType==='meet'?(to||'ANY'):(to||T.to),city:H.hotelCity(to||T.to),start:f.start.value,end:f.end.value,flex,tripType,nearby:f.nearby.checked,
       ...shared(),...(isMulti(tripType)?multiVals():{}),minNights:num(f.minNights,0,60,0),budget:Math.max(0,+f.budget.value||0),direct:f.direct.checked});
     selected=null; $('#detail').classList.remove('show'); if(force===true) searchAgain(); render();
   }

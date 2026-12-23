@@ -12,12 +12,15 @@ const THINGS = {
   TYPES:'Q570116 Q33506 Q207694 Q4989906 Q16970 Q2977 Q23413 Q16560 Q22698 Q174782 Q12280 Q44539 Q32815 Q839954 Q12518 Q57821 Q1107656 Q483453 Q167346 Q43501 Q2281788 Q1081138 Q15243209 Q24354 Q153562 Q40080 Q34038 Q9259 Q1785071 Q160742 Q108325 Q56242215 Q1060829 Q15206070 Q2319498 Q46169 Q11303 Q194195 Q44613 Q120560 Q1370598 Q860861 Q2087181 Q17715832 Q1440300 Q811979 Q1076486 Q47521 Q1144661'.split(' '),
   /* never a sight on its own: cities and towns (incl. ancient ones like Byzantium), streets, capitals */
   NOT:'Q486972 Q15661340 Q148837 Q515 Q79007 Q1549591 Q5119'.split(' '),
+  WIKI_CC:{TR:'Turkey',BA:'Bosnia and Herzegovina',CZ:'Czech Republic',CI:'Ivory Coast',CD:'Democratic Republic of the Congo',MM:'Myanmar'},   // Wikipedia's titles ("Van, Turkey")
   OFFSETS:[[0,0],[.03,0],[-.03,0],[0,.045],[0,-.045]],   // ~3 km around the centre in each direction
 
   /* the trip's cities: destination, then every stay of the stay plan, then cities added here (no repeats) */
   cities(){
     const t=H.trip(), P=typeof STAYS!=='undefined'?STAYS.plan():null, out=[], seen=new Set();
-    const add=(city,cc)=>{ city=String(city||'').trim(); const k=city.toLowerCase(); if(city&&!seen.has(k)){ seen.add(k); out.push({city,cc:cc||''}); } };
+    const add=(city,cc)=>{ city=String(city||'').trim(); const k=city.toLowerCase(); if(!city) return;
+      if(!seen.has(k)){ seen.add(k); out.push({city,cc:cc||''}); }
+      else if(cc){ const o=out.find(x=>x.city.toLowerCase()===k); if(o&&!o.cc) o.cc=cc; } };   // "Anywhere" knows no country: the stay plan does
     const a=t.to&&t.to!=='ANY'&&!H.isCountry(t.to)?AP.byCode(t.to):null, first=t.city||(a?H.cityOf(t.to):'');
     if(!(H.isCountry(t.to)&&first.toLowerCase()===H.cityOf(t.to).toLowerCase())) add(first,a&&a.cc);   // a country is no city; with "Anywhere", city = the destination picked from the deals
     ((P&&P.cities)||[]).forEach(c=>add(c.city,c.cc));
@@ -69,7 +72,7 @@ const THINGS = {
     const centre=async t=>{ const r=await this.wp({action:'query',titles:t,redirects:'1',prop:'coordinates'},signal);
       return r.query&&r.query.pages&&r.query.pages[0]&&(r.query.pages[0].coordinates||[])[0]; };
     // "Faro", "Split", "Cork": the bare name is a page listing places of that name, without coordinates
-    const c=(await centre(city))||(cc?await centre(`${city}, ${H.cityOf('C:'+cc.toUpperCase())}`):null);
+    const c=(await centre(city))||(cc?await centre(`${city}, ${this.WIKI_CC[cc.toUpperCase()]||H.cityOf('C:'+cc.toUpperCase())}`):null);
     if(!c) return [];
     const pages=(await Promise.all(this.OFFSETS.map(([a,b])=>this.wp({action:'query',generator:'geosearch',ggscoord:`${c.lat+a}|${c.lon+b}`,
       ggsradius:'10000',ggslimit:'500',prop:'pageprops',ppprop:'wikibase_item'},signal).then(x=>(x.query&&x.query.pages)||[])))).flat();

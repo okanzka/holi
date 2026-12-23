@@ -95,6 +95,8 @@ async function hotelSearch(q, o){                                        // q: U
   const isDate = v => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
   if (!isDate(p.get('check_in_date')) || !isDate(p.get('check_out_date')) || !p.get('q'))
     return out(400, { error: 'q, ci and co are required' });
+  if (p.get('check_in_date') < new Date(Date.now() - 864e5).toISOString().slice(0, 10))   // a day's grace for time zones
+    return out(400, { error: 'These dates have passed' });              // not a search spent on an old saved trip
   const ck = p.toString(), hit = hotelCache.get(ck);
   if (hit && Date.now() - hit.t < HOTEL_TTL) return out(200, hit.body);
   return once(ck, async () => {

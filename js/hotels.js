@@ -5,11 +5,13 @@ let S, selected=null;
 const picked=new Set();   // shortlist ids ticked for "Book selected"
 
 function initState(){
-  const T=H.trip(), sig=[T.city,T.start,T.end,T.chosen&&T.chosen.ci,T.chosen&&T.chosen.co,T.adults,T.children,T.rooms].join('|');   // travellers changed on Flights: take them over
+  const T=H.trip(), today=H.fmt(new Date()), ch=T.chosen&&T.chosen.ci>=today?T.chosen:null;   // a deal's dates that have passed are not searched
+  // travellers or the currency changed on Flights: take them over (a Max / night typed in EUR means nothing in TRY)
+  const sig=[T.city,T.start,T.end,ch&&ch.ci,ch&&ch.co,T.adults,T.children,T.rooms,T.currency].join('|');
   const saved=H.load('hotel',null);
-  if(saved && saved.sig===sig) return saved;
-  const s={sig, city:T.city, ci:T.chosen?T.chosen.ci:T.start, co:T.chosen?T.chosen.co:T.end,
-    flex:T.chosen?0:Math.min(T.flex,2), adults:T.adults, children:T.children, rooms:T.rooms||1, budget:'', stars:[]};
+  if(saved && saved.sig===sig && saved.ci>=today) return saved;
+  const s={sig, city:T.city, ci:ch?ch.ci:T.start, co:ch?ch.co:T.end,
+    flex:ch?0:Math.min(T.flex,2), adults:T.adults, children:T.children, rooms:T.rooms||1, budget:'', stars:[]};
   H.save('hotel',s); return s;
 }
 const save=()=>H.save('hotel',S);
@@ -78,6 +80,7 @@ const live={key:'',list:null,country:null,loading:false,error:''};
 const fresh=()=>live.loading||(live.list||live.country)&&Date.now()-(live.at||0)<3600e3;   // an open tab does not show hours-old prices
 async function liveSearch(){
   if(!S.city||S.co<=S.ci){ live.key=''; renderLive(); return; }
+  if(S.ci<H.fmt(new Date())){ Object.assign(live,{key:'past',list:null,country:null,loading:false,error:'These dates have passed: pick new ones above'}); renderLive(); return; }
   const key=[S.city.toLowerCase(),S.ci,S.co,S.adults].join('|'); if(key===live.key&&fresh()) return renderLive();
   Object.assign(live,{key,list:null,country:null,loading:true,error:''}); renderLive();
   let list=null, country=null, error='';
@@ -194,6 +197,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     Object.assign(S,{city:f.city.value.trim(),ci:f.ci.value,co:f.co.value,adults:+f.adults.value||1,children:+f.children.value||0,rooms:+f.rooms.value||1,budget:f.budget.value});
     save(); selected=null; render(); liveSearch(); };
   $('#sortBy').onchange=renderShortlist;
-  render(); liveSearch();
+  render();
+  if(!(location.hash==='#stays'&&STAYS.plan())) liveSearch();   // opened for the stay planner: it searches its own cities (one search each, not one more)
 });
 })();
