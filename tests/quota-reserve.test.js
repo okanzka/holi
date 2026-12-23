@@ -1,6 +1,7 @@
 /* Every SerpApi search counts against the reserves, not only Explore and hotel Book (2026-12-23 review). */
 const test = require('node:test');
 const assert = require('node:assert');
+process.env.NO_GFREE = '1';                                             // these test the SerpApi path: free Google Flights off
 const { flightExplore, flightLive, hotelSearch } = require('../server.js');
 
 test('live flight and hotel searches lower the remembered quota, so the Explore reserve holds', async () => {

@@ -6,6 +6,7 @@ const path = require('path');
 const fresh = () => { delete require.cache[require.resolve('../server.js')]; return require('../server.js'); };   // its caches start empty
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 process.env.SERPAPI_KEY = 'secret-key';
+process.env.NO_GFREE = '1';                                             // these test the SerpApi path: free Google Flights off
 
 function serp(left = 200){
   const urls = [];

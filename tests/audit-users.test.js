@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { load } = require('./load');
+process.env.NO_GFREE = '1';                                             // these test the SerpApi path: free Google Flights off
 const { flightLive } = require('../server.js');
 
 const store = () => { const m = new Map(); return { getItem: k => m.has(k) ? m.get(k) : null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) }; };

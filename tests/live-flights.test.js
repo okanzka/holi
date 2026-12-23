@@ -1,6 +1,7 @@
 /* Live flight prices for every airline (Google Flights through SerpApi): one search per date pair, key never leaves the server. */
 const test = require('node:test');
 const assert = require('node:assert');
+process.env.NO_GFREE = '1';                                             // these test the SerpApi path: free Google Flights off
 const { flightLive, serpUsage } = require('../server.js');
 
 const SAMPLE = {

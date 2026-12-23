@@ -65,7 +65,8 @@ const out = (status, obj) => ({ status, body: typeof obj === 'string' ? obj : JS
    (NUE→VLC 22 Dec 2026, €66 seen 6 days earlier). Heybe shows live prices only, so this source is off. */
 const TP_ENABLED = false;
 async function tpGet(apiPath, search){                                    // apiPath without the "/tp" prefix
-  if (apiPath === '/health') return out(200, { ok: true, token: TP_ENABLED && !!token(), hotels: !!serpKey(), explore: !!serpKey(), freeHotels: true });
+  if (apiPath === '/health') return out(200, { ok: true, token: TP_ENABLED && !!token(), hotels: !!serpKey(), explore: !!serpKey(), freeHotels: true,
+    gfree: gfOn(), scrapedo: PAID.scrapedo.ready(), hasdata: PAID.hasdata.ready() });   // live flight prices: free Google Flights, paid backups with credits left
   if (!ALLOWED.includes(apiPath)) return out(404, { error: 'not allowed' });
   if (!TP_ENABLED) return out(410, { error: 'Cached Travelpayouts fares are turned off: Heybe shows live prices only.' });
   const tk = token();
@@ -302,46 +303,231 @@ async function hotelCountry(q, search = hotelFree){
   return out(200, { ok: true, country: c.country, cities, at: ats.length ? Math.min(...ats) : Date.now() });
 }
 
-/* Live fares for every airline (Google Flights through SerpApi): one search per date pair, cached for an hour */
+/* Live fares for every airline on one date or date pair, free first:
+   1. Google Flights itself, no key (its page carries the results, as the open-source fast-flights library reads them);
+   2. SerpApi google_flights (250 searches a month); 3. Scrape.do (1,000 free credits a month, 10 a search);
+   4. HasData (1,000 free credits a month, 15 a search). free=1 asks only the free source: the page offers the paid ones itself.
+   One answer per search, kept an hour, whichever source gave it. */
 const flightCache = new Map();
-async function flightLive(q, o){                                         // q: URLSearchParams with from, to, dep, ret?, adults, children?, currency, cabin?
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function readKey(env, file){
+  if (process.env[env]) return process.env[env].trim();
+  try { return fs.readFileSync(path.join(ROOT, file), 'utf8').trim(); } catch (e) { return ''; }
+}
+const scrapedoKey = () => readKey('SCRAPEDO_KEY', 'scrapedo.key'), hasdataKey = () => readKey('HASDATA_KEY', 'hasdata.key');
+
+/* the tfs search Google Flights reads from its address: a protobuf (fast-flights' flights.proto). Info: data=3 (one FlightData a way),
+   passengers=8 (packed, 1 adult / 2 child each), seat=9 (1 economy … 4 first), trip=19 (1 round trip, 2 one way).
+   FlightData: date=2, max_stops=5, from_airport=13, to_airport=14 (Airport: code=2). */
+const pbVarint = n => { const b = []; do { const x = n % 128; n = Math.floor(n / 128); b.push(n ? x | 128 : x); } while (n); return b; };
+const pbInt = (field, v) => Buffer.from([...pbVarint(field * 8), ...pbVarint(v)]);
+const pbBytes = (field, buf) => Buffer.concat([Buffer.from([...pbVarint(field * 8 + 2), ...pbVarint(buf.length)]), buf]);
+const pbStr = (field, s) => pbBytes(field, Buffer.from(s, 'utf8'));
+function gfTfs(s){                                                        // s: { from, to, dep, ret?, adults, children, seat, direct }
+  const way = (date, a, b) => pbBytes(3, Buffer.concat([pbStr(2, date), ...(s.direct ? [pbInt(5, 0)] : []), pbBytes(13, pbStr(2, a)), pbBytes(14, pbStr(2, b))]));
+  const pax = [...Array(s.adults).fill(1), ...Array(s.children || 0).fill(2)];
+  return Buffer.concat([way(s.dep, s.from, s.to), ...(s.ret ? [way(s.ret, s.to, s.from)] : []),
+    pbBytes(8, Buffer.from(pax.flatMap(pbVarint))), pbInt(9, s.seat || 1), pbInt(19, s.ret ? 1 : 2)]).toString('base64');
+}
+/* the same search on Google Flights, for "Book on Google Flights" (tfu=EgQIABABIgA in the request: every flight with its price) */
+const gfLink = (s, extra) => 'https://www.google.com/travel/flights?' + new URLSearchParams({ tfs: gfTfs(s), hl: 'en', ...extra, curr: s.cur });
+
+/* the results in the page's "ds:1" data: itineraries in [2][0] (best) and [3][0] (others), each [flight, [[, price]]];
+   flight: [0] airline code, [1] airline names, [2] legs, [9] minutes. Leg: [3] from, [6] to, [8]/[10] time [h, m] (zeros left out),
+   [20]/[21] date [y, m, d], [22] [airline code, number, , airline]. [5] price insights: [, [, lowest], …, [, typical low], [, typical high]]. */
+function gfParse(html){
+  const at = html.search(/<script class="ds:1"[^>]*>/);
+  if (at < 0) throw new Error(/consent\.google|Before you continue/i.test(html) ? 'consent page' : /unusual traffic|google\.com\/sorry|captcha/i.test(html) ? 'captcha page' : 'no results data in the page');
+  const js = html.slice(at, html.indexOf('</script>', at));
+  if (/errorHasStatus:\s*true/.test(js)) throw new Error('Google answered with an error');
+  let data = js.slice(js.indexOf('data:') + 5);
+  data = data.slice(0, data.includes(', sideChannel') ? data.lastIndexOf(', sideChannel') : data.lastIndexOf(','));
+  const p = JSON.parse(data);
+  if (!Array.isArray(p)) throw new Error('unexpected results data');
+  const two = n => String(n || 0).padStart(2, '0');
+  const when = (d, t) => Array.isArray(d) && d.length === 3 ? `${d[0]}-${two(d[1])}-${two(d[2])} ${two(t && t[0])}:${two(t && t[1])}` : null;
+  const flights = [], seen = new Set();
+  for (const k of [p[2], p[3]].flatMap(g => Array.isArray(g) && Array.isArray(g[0]) ? g[0] : [])) {
+    const f = Array.isArray(k) && k[0], price = Array.isArray(k[1]) && Array.isArray(k[1][0]) ? k[1][0][1] : null;
+    if (!Array.isArray(f) || !Array.isArray(f[2]) || !f[2].length || !(price > 0)) continue;   // an itinerary can come without a fare
+    const legs = f[2].map(l => { const n = Array.isArray(l[22]) ? l[22] : [];
+      return { from: l[3] || null, to: l[6] || null, dep: when(l[20], l[8]), arr: when(l[21], l[10]),
+        airline: n[3] || (Array.isArray(f[1]) && f[1][0]) || null, no: n[0] && n[1] ? n[0] + ' ' + n[1] : null }; });
+    const id = price + '|' + legs.map(l => l.no + l.dep).join();
+    if (seen.has(id)) continue; seen.add(id);
+    const code = /^[A-Z0-9]{2}$/.test(f[0] || '') ? f[0] : null;
+    flights.push({ price, duration: f[9] > 0 ? f[9] : null, stops: legs.length - 1,
+      airlines: [...new Set(legs.map(l => l.airline).filter(Boolean))],
+      logo: code ? `https://www.gstatic.com/flights/airline_logos/70px/${code}.png` : null, legs });
+  }
+  flights.sort((a, b) => a.price - b.price);
+  const pi = Array.isArray(p[5]) ? p[5] : [], v = i => Array.isArray(pi[i]) && pi[i][1] > 0 ? pi[i][1] : null;
+  const lo = v(4), hi = v(5), low = flights.length ? flights[0].price : v(1);
+  const typical = lo && hi && hi >= lo ? [lo, hi] : null;
+  return { flights, typical, level: typical && low ? (low < lo ? 'low' : low > hi ? 'high' : 'typical') : null };
+}
+
+/* gentle with Google: one request at a time server-wide, 1.5 s apart; after 3 failures in a row, none for 30 minutes */
+const GF = { gap: 1500, retryWait: 3000, timeout: 20000, failMax: 3, pause: 30 * 60 * 1000, missFor: 10 * 60 * 1000, queueMax: 3, log: m => console.log(m) };
+const GF_HEADERS = { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36',
+  accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'accept-language': 'en-US,en;q=0.9',
+  cookie: 'SOCS=CAESEwgDEgk0ODE3Nzk3MjQaAmVuIAEaBgiA_LyaBg' };       // "reject all" consent: else the EU consent page (302)
+const gf = { tail: Promise.resolve(), lastEnd: 0, queued: 0, fails: 0, pausedUntil: 0, miss: new Map() };   // miss: search -> when it last failed
+const gfOn = () => !process.env.NO_GFREE && Date.now() >= gf.pausedUntil;
+function gfSlot(fn){
+  if (gf.queued >= GF.queueMax) return Promise.resolve({ busy: true });  // waiting longer than the page does helps nobody
+  gf.queued++;
+  const run = gf.tail.then(async () => {
+    const wait = gf.lastEnd + GF.gap - Date.now(); if (wait > 0) await sleep(wait);
+    try { return await fn(); } finally { gf.lastEnd = Date.now(); gf.queued--; } });
+  gf.tail = run.catch(() => {});
+  return run;
+}
+async function gfGet(url, hops = 1){
+  const r = await fetch(url, { headers: GF_HEADERS, redirect: 'manual', signal: AbortSignal.timeout(GF.timeout) });
+  const where = r.headers && r.headers.get ? r.headers.get('location') || '' : '', next = where && new URL(where, url).href;
+  if (r.status >= 300 && r.status < 400 && hops && /^https:\/\/www\.google\.com\/travel\/flights[/?]/.test(next)) return gfGet(next, hops - 1);   // its own address for the search
+  if (r.status >= 300) throw new Error('HTTP ' + r.status + (/consent\.google/.test(where) ? ' (consent page)' : /\/sorry\//.test(where) ? ' (captcha page)' : ''));
+  return gfParse(await r.text());
+}
+/* -> { ok, flights, … } | { fail: reason }; a search that failed is not asked again for 10 minutes (the paid ones are then next) */
+function gfSearch(ck, s){
+  if (!gfOn()) return Promise.resolve({ fail: process.env.NO_GFREE ? 'off' : 'paused' });
+  if (Date.now() - (gf.miss.get(ck) || -Infinity) < GF.missFor) return Promise.resolve({ fail: 'failed a moment ago' });
+  return once('gf:' + ck, async () => {
+    try {
+      const res = await gfSlot(async () => {
+        const url = gfLink(s, { tfu: 'EgQIABABIgA' }), t0 = Date.now();
+        let r = await gfGet(url);
+        if (!r.flights.length && Date.now() - t0 < GF.timeout / 2) { await sleep(GF.retryWait); r = await gfGet(url); }   // Google sometimes answers empty
+        return r;
+      });
+      if (res.busy) return { fail: 'busy' };
+      gf.fails = 0;                                                       // empty twice is Google's "no flights" (a page like any other)
+      return { ok: true, ...res, link: gfLink(s), ttl: res.flights.length ? 0 : GF.missFor };   // "no flights" kept 10 minutes, in case it was a hiccup
+    } catch (e) {
+      remember(gf.miss, ck, Date.now());
+      if (++gf.fails >= GF.failMax) { gf.pausedUntil = Date.now() + GF.pause; gf.fails = 0; }
+      GF.log(`Google Flights (free) ${s.from}-${s.to} ${s.dep}: ${e.message}${gf.pausedUntil > Date.now() ? ' (paused for 30 minutes)' : ''}`);
+      return { fail: e.message };
+    }
+  });
+}
+
+/* the paid sources' itineraries: SerpApi and Scrape.do (snake_case) and HasData (camelCase) -> the page's rows */
+const hhmm = t => { const m = /^(\d{4}-\d{2}-\d{2}) (\d{1,2}):(\d{2})/.exec(t || ''); return m ? `${m[1]} ${m[2].padStart(2, '0')}:${m[3]}` : t || null; };   // "2026-10-26 7:20"
+function itineraries(lists){
+  return lists.flatMap(l => Array.isArray(l) ? l : []).filter(f => f && f.price > 0).map(f => { const legs = Array.isArray(f.flights) ? f.flights : [];
+    const A = l => l.departure_airport || l.departureAirport || {}, B = l => l.arrival_airport || l.arrivalAirport || {};
+    return { price: f.price, duration: f.total_duration || f.totalDuration || null, stops: Math.max(0, legs.length - 1),
+      airlines: [...new Set(legs.map(l => l.airline).filter(Boolean))],
+      logo: legs[0] && (legs[0].airline_logo || legs[0].airlineLogo) || f.airline_logo || f.airlineLogo || null,
+      legs: legs.map(l => ({ from: A(l).id || null, to: B(l).id || null, dep: hhmm(A(l).time), arr: hhmm(B(l).time), airline: l.airline || null, no: l.flight_number || l.flightNumber || null })) }; });
+}
+const NO_FLIGHTS = /hasn't returned any results|returned no flights|no flights found|no results/i;   // a sure "nothing flies": not worth another source
+/* Scrape.do and HasData: free credits counted here each calendar month (in memory), never past them */
+const PAID_FREE = { scrapedo: 100, hasdata: 66 };
+const paidUsed = { month: '', scrapedo: 0, hasdata: 0 };
+function credits(name){ const m = new Date().toISOString().slice(0, 7);
+  if (paidUsed.month !== m) Object.assign(paidUsed, { month: m, scrapedo: 0, hasdata: 0 });
+  return PAID_FREE[name] - paidUsed[name]; }
+function useCredit(name){ paidUsed[name]++; let done = false; return () => { if (!done) { done = true; paidUsed[name]--; } }; }
+const PAID = {
+  serpapi: { ready: () => !!serpKey() && !(leftNow() != null && leftNow() <= 0), async ask(s){
+    const p = new URLSearchParams({ engine: 'google_flights', departure_id: s.from, arrival_id: s.to, outbound_date: s.dep, type: s.ret ? '1' : '2',
+      adults: String(s.adults), currency: s.cur, hl: 'en', gl: 'de' });
+    if (s.children) p.set('children', String(s.children));               // child fares, not adults'
+    if (s.ret) p.set('return_date', s.ret);
+    if (s.seat > 1) p.set('travel_class', String(s.seat));
+    if (s.direct) p.set('stops', '1');
+    p.set('api_key', serpKey());
+    const back = spend();
+    try {
+      const r = await fetch('https://serpapi.com/search.json?' + p, { signal: AbortSignal.timeout(30000) });
+      const j = await r.json();
+      if (!r.ok || j.error) { back(); return { status: r.ok ? 502 : r.status, error: j.error || ('SerpApi ' + r.status) }; }
+      const pi = j.price_insights || {};
+      return { ok: true, flights: itineraries([j.best_flights, j.other_flights]), link: j.search_metadata && j.search_metadata.google_flights_url,
+        level: pi.price_level, typical: pi.typical_price_range };
+    } catch (e) { back(); return { status: 502, error: 'SerpApi unreachable: ' + e.message }; }
+  } },
+  scrapedo: { ready: () => !!scrapedoKey() && credits('scrapedo') > 0, async ask(s){        // https://scrape.do/documentation/google-scraper-api/flights/
+    const p = new URLSearchParams({ token: scrapedoKey(), departure_id: s.from, arrival_id: s.to, outbound_date: s.dep, type: s.ret ? '1' : '2',
+      adults: String(s.adults), currency: s.cur, hl: 'en', gl: 'de' });
+    if (s.children) p.set('children', String(s.children));
+    if (s.ret) p.set('return_date', s.ret);
+    if (s.seat > 1) p.set('travel_class', String(s.seat));
+    if (s.direct) p.set('stops', '1');
+    const back = useCredit('scrapedo');                                   // a timeout may still have cost credits: only its error answers give them back
+    try {
+      const r = await fetch('https://api.scrape.do/plugin/google/flights?' + p, { signal: AbortSignal.timeout(30000) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || j.error) { back(); return { status: r.ok ? 502 : r.status, error: 'Scrape.do: ' + (j.error || r.status) }; }
+      const pi = j.price_insights || {};
+      return { ok: true, flights: itineraries([j.best_flights, j.other_flights]), level: pi.price_level, typical: pi.typical_price_range };
+    } catch (e) { return { status: 502, error: 'Scrape.do unreachable: ' + e.message }; }
+  } },
+  hasdata: { ready: () => !!hasdataKey() && credits('hasdata') > 0, async ask(s){          // https://docs.hasdata.com/apis/google-travel/flights
+    const p = new URLSearchParams({ departureId: s.from, arrivalId: s.to, outboundDate: s.dep, type: s.ret ? 'roundTrip' : 'oneWay',
+      adults: String(s.adults), currency: s.cur, hl: 'en', gl: 'de' });
+    if (s.children) p.set('children', String(s.children));
+    if (s.ret) p.set('returnDate', s.ret);
+    if (s.seat > 1) p.set('travelClass', ['', 'economy', 'premiumEconomy', 'business', 'first'][s.seat]);
+    if (s.direct) p.set('stops', 'nonStop');
+    const back = useCredit('hasdata');
+    try {
+      const r = await fetch('https://api.hasdata.com/scrape/google/flights?' + p, { headers: { 'x-api-key': hasdataKey() }, signal: AbortSignal.timeout(30000) });
+      const j = await r.json().catch(() => ({}));
+      const err = j.error || (Array.isArray(j.errors) && j.errors.length && (j.errors[0].message || JSON.stringify(j.errors[0])));
+      if (!r.ok || err) { back(); return { status: r.ok ? 502 : r.status, error: 'HasData: ' + (err || r.status) }; }
+      const pi = j.priceInsights || {};
+      return { ok: true, flights: itineraries([j.bestFlights, j.otherFlights, j.allFlights]), level: pi.priceLevel, typical: pi.typicalPriceRange };
+    } catch (e) { return { status: 502, error: 'HasData unreachable: ' + e.message }; }
+  } },
+};
+const paidReady = () => Object.values(PAID).some(x => x.ready());
+/* the order of the paid ones: SerpApi first, unless its last searches are needed for hotels (no other source has Google Hotels) */
+function paidOrder(){
+  const left = leftNow(), low = left != null && left < BOOK_RESERVE;
+  return (low ? ['scrapedo', 'hasdata', 'serpapi'] : ['serpapi', 'scrapedo', 'hasdata']).filter(n => PAID[n].ready());
+}
+
+async function flightLive(q, o){                                         // q: URLSearchParams with from, to, dep, ret?, adults, children?, currency, cabin?, direct?, free?
   const from = (q.get('from') || '').toUpperCase(), to = (q.get('to') || '').toUpperCase(), dep = q.get('dep') || '', ret = q.get('ret') || '';
   const isDate = v => /^\d{4}-\d{2}-\d{2}$/.test(v), isAp = v => /^[A-Z]{3}$/.test(v);
   if (!isAp(from) || !isAp(to) || !isDate(dep) || (ret && (!isDate(ret) || ret < dep)))
     return out(400, { error: 'from, to (airport codes) and dep are required; ret must be after dep' });
   const adults = Math.max(1, Math.floor(+q.get('adults') || 1)), children = Math.max(0, Math.floor(+q.get('children') || 0));
   if (adults + children > 9) return out(400, { error: 'Google Flights prices at most 9 travellers at once' });   // not 9 priced and labelled for 10
-  const key = serpKey();
-  if (!key) return out(503, { error: 'No SerpApi key. Put it in serpapi.key next to server.js.' });
-  const p = new URLSearchParams({ engine: 'google_flights', departure_id: from, arrival_id: to, outbound_date: dep, type: ret ? '1' : '2',
-    adults: String(adults), currency: (q.get('currency') || 'EUR').toUpperCase().slice(0, 3), hl: 'en', gl: 'de' });
-  if (children) p.set('children', String(children));                     // child fares, not adults'
-  if (ret) p.set('return_date', ret);
-  const cabin = { premium_economy: '2', business: '3', first: '4' }[q.get('cabin')];
-  if (cabin) p.set('travel_class', cabin);
-  const ck = p.toString(), hit = flightCache.get(ck);
-  if (hit && Date.now() - hit.t < 3600 * 1000) return out(200, hit.body);
-  return once(ck, async () => {
-  if (!linkOk(o)) return out(429, LINK_BUSY);
-  p.set('api_key', key);
-  const back = spend();
-  try {
-    const r = await fetch('https://serpapi.com/search.json?' + p, { signal: AbortSignal.timeout(30000) });
-    const j = await r.json();
-    if (!r.ok || j.error) { back(); return out(r.ok ? 502 : r.status, { error: j.error || ('SerpApi ' + r.status) }); }
-    const flights = [...(j.best_flights || []), ...(j.other_flights || [])].filter(f => f.price).map(f => ({
-      price: f.price, duration: f.total_duration || null, stops: Math.max(0, (f.flights || []).length - 1),
-      airlines: [...new Set((f.flights || []).map(l => l.airline).filter(Boolean))],
-      logo: (f.flights || [])[0] && f.flights[0].airline_logo || null,
-      legs: (f.flights || []).map(l => ({ from: l.departure_airport && l.departure_airport.id, to: l.arrival_airport && l.arrival_airport.id,
-        dep: l.departure_airport && l.departure_airport.time, arr: l.arrival_airport && l.arrival_airport.time, airline: l.airline, no: l.flight_number })),
-    })).sort((a, b) => a.price - b.price);
-    const pi = j.price_insights || {};
-    const body = JSON.stringify({ ok: true, flights, roundTrip: !!ret, link: j.search_metadata && j.search_metadata.google_flights_url || null,
-      level: pi.price_level || null, typical: pi.typical_price_range || null, at: Date.now() });
-    remember(flightCache, ck, { t: Date.now(), body });
-    return out(200, body);
-  } catch (e) { back(); return out(502, { error: 'SerpApi unreachable: ' + e.message }); }
+  const cur = (q.get('currency') || 'EUR').toUpperCase().slice(0, 3);
+  if (!/^[A-Z]{3}$/.test(cur)) return out(400, { error: 'currency must be a 3-letter code' });
+  const s = { from, to, dep, ret, adults, children, cur, seat: { premium_economy: 2, business: 3, first: 4 }[q.get('cabin')] || 1, direct: q.get('direct') === '1' };
+  const ck = [from, to, dep, ret, adults, children, cur, s.seat, s.direct ? 'd' : ''].join('|');
+  const cached = () => { const hit = flightCache.get(ck); return hit && Date.now() - hit.t < (hit.ttl || 3600 * 1000) ? out(200, hit.body) : null; };
+  const answer = (r, source) => { const body = JSON.stringify({ ok: true, flights: r.flights.sort((a, b) => a.price - b.price), roundTrip: !!ret,
+    link: r.link || gfLink(s), level: r.level || null, typical: Array.isArray(r.typical) ? r.typical : null, at: Date.now(), source });   // at: when the prices were asked
+    remember(flightCache, ck, { t: Date.now(), body, ttl: r.ttl }); return out(200, body); };
+  const hit = cached(); if (hit) return hit;
+  const g = await gfSearch(ck, s);
+  if (g.ok) return cached() || answer(g, 'google');                       // the same search asked at once: one answer for all
+  if (q.get('free') === '1')                                             // never a paid search: the page offers them with a button
+    return out(503, { error: g.fail === 'busy' ? 'Google Flights is busy with other searches. Try again in a moment.'
+      : g.fail === 'paused' ? 'Free Google Flights prices are paused for a while.' : g.fail === 'off' ? 'Free Google Flights prices are turned off on this server.'
+      : 'Google Flights did not answer the free search.', paid: paidReady() });
+  return once('paid:' + ck, async () => {
+    const again = cached(); if (again) return again;                       // answered while this one waited
+    const order = paidOrder();
+    if (!order.length) return out(503, { error: (process.env.NO_GFREE ? '' : 'Google Flights did not answer the free search, and ') +
+      'no paid source is ready: put a key in serpapi.key, scrapedo.key or hasdata.key next to server.js.', paid: false });
+    if (!linkOk(o)) return out(429, LINK_BUSY);
+    let last;
+    for (const name of order) {
+      const r = await PAID[name].ask(s);
+      if (r.ok) return answer(r, name);
+      if (NO_FLIGHTS.test(r.error || '')) return answer({ flights: [] }, name);   // nothing flies: the next source would say the same, for credits
+      last = r;
+    }
+    return out(last.status, { error: last.error });
   });
 }
 
@@ -488,7 +674,8 @@ function openBrowser(){
   exec(cmd, () => {});
 }
 
-module.exports = { corsOrigin, tpGet, hotelSearch, hotelGo, hotelFree, hotelCountry, countryCities, cityGeo, flightLive, flightExplore, serpUsage, resolveFile, TYPES, LINK_PER_HOUR };
+module.exports = { corsOrigin, tpGet, hotelSearch, hotelGo, hotelFree, hotelCountry, countryCities, cityGeo, flightLive, flightExplore, serpUsage, resolveFile, TYPES, LINK_PER_HOUR,
+  gfTfs, gfParse, GF, PAID, PAID_FREE };
 if (require.main !== module) return;                                      // required as a library: don't start the server
 
 const reply = (res, p, req) => p.then(r => r.location ? (res.writeHead(r.status, { Location: r.location, 'Cache-Control': 'no-store' }), res.end())
@@ -519,7 +706,8 @@ server.on('error', e => {
 });
 server.listen(PORT, process.env.HOST || '127.0.0.1', () => {
   console.log(`\n  🌴 Heybe is running:  ${SITE}\n`);
-  console.log('  ✈️  Ryanair prices are live; every other airline: "Live price · all airlines" (Google Flights)' + (serpKey() ? '' : ' needs serpapi.key'));
+  console.log('  ✈️  Ryanair prices are live; every other airline: "Live price · all airlines" (Google Flights, free'
+    + (paidReady() ? '; SerpApi, Scrape.do or HasData when it fails)' : '; add serpapi.key, scrapedo.key or hasdata.key for when it fails)'));
   console.log('\n  Keep this window open while you use the site. Press Ctrl+C to stop.\n');
   openBrowser();   // open only once the server is ready
 });

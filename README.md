@@ -34,7 +34,8 @@ Everything you type stays in your browser (localStorage). There are no accounts.
 |---|---|---|
 | Ryanair public fare finder | Ryanair group, every day around your dates | live |
 | Google Flights Explore via [SerpApi](https://serpapi.com/google-travel-explore-api) | all airlines (Pegasus, AJet, easyJet, Lufthansa, Air France…), Anywhere searches and Travel ideas: one search per airport (home + the closest big one) | live, kept 1 hour |
-| Google Flights via SerpApi | all airlines for one route and date, the 🔴 Live price button | live, kept 1 hour |
+| Google Flights, free (no key) | all airlines for one route and date, the 🔴 Live price button: asked first, one request at a time; after 3 failures in a row it rests 30 minutes | live, kept 1 hour |
+| Google Flights via SerpApi, [Scrape.do](https://scrape.do/documentation/google-scraper-api/flights/), [HasData](https://hasdata.com/apis/google-flights-api) | the Live price button when the free one fails, in this order; Scrape.do and HasData only with a key in `scrapedo.key` / `hasdata.key` and only within their free credits (100 and 66 searches a month, counted by the server) | live, kept 1 hour |
 | Google Hotels via SerpApi, Xotelo (free) | stays in the Hotels page and the stay planner | live |
 | FlixBus, FlixTrain | buses and trains | live |
 
