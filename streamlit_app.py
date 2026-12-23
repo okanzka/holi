@@ -1,7 +1,8 @@
 """Heybe on Streamlit: a thin wrapper that shows the static site inside one component.
 
 The pages, CSS and JS are bundled into a small in-browser "router" (a nested iframe whose
-srcdoc is swapped on navigation). There is no server.js here, so only Ryanair prices work
+srcdoc is swapped on navigation). There is no server.js here: flights still show every airline
+(Ryanair and Kiwi.com answer the browser), but hotel prices and the Google Flights check need the server
 (same as opening index.html as a file). Run locally: streamlit run streamlit_app.py
 """
 import base64
@@ -88,6 +89,6 @@ st.markdown(
     "[data-testid='stCaptionContainer']{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}</style>",
     unsafe_allow_html=True,
 )
-st.caption("🧪 Online: uçuşlarda sadece Ryanair fiyatları")
+st.caption("🧪 Online: uçuşlar canlı, tüm havayolları (Ryanair + Kiwi.com)")
 photo = st.session_state.setdefault("photo", random.choice(PHOTOS))  # one per visit
 st.iframe(bundle(version(), photo), height=1100)

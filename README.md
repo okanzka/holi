@@ -33,13 +33,14 @@ Everything you type stays in your browser (localStorage). There are no accounts.
 | Source | What | Freshness |
 |---|---|---|
 | Ryanair public fare finder | Ryanair group, every day around your dates | live |
-| Google Flights Explore via [SerpApi](https://serpapi.com/google-travel-explore-api) | all airlines (Pegasus, AJet, easyJet, Lufthansa, Air France…), Anywhere searches and Travel ideas: one search per airport (home + the closest big one) | live, kept 1 hour |
-| Google Flights, free (no key) | all airlines for one route and date, the 🔴 Live price button: asked first, one request at a time; after 3 failures in a row it rests 30 minutes | live, kept 1 hour |
-| Google Flights via SerpApi, [Scrape.do](https://scrape.do/documentation/google-scraper-api/flights/), [HasData](https://hasdata.com/apis/google-flights-api) | the Live price button when the free one fails, in this order; Scrape.do and HasData only with a key in `scrapedo.key` / `hasdata.key` and only within their free credits (100 and 66 searches a month, counted by the server) | live, kept 1 hour |
+| Kiwi.com (the GraphQL API its website uses; free, no key, works in the browser) | every other airline (Pegasus, Wizz Air, easyJet, SunExpress, Lufthansa…): Anywhere and country searches, the fare calendar, Travel ideas, the MCP tools. Only one-booking trips with at most 1 stop: no self-transfer, no airport change, no bag re-check, no hidden-city tricks. Ryanair's own price wins for Ryanair flights | live, kept 10 minutes |
+| Google Flights Explore via [SerpApi](https://serpapi.com/google-travel-explore-api) | all airlines for Anywhere searches and Travel ideas, only when Kiwi.com does not answer: one search per airport (home + the closest big one) | live, kept 1 hour |
+| Google Flights, free (no key) | all airlines for one route and date: asked by itself when you open a date pair, one request at a time; after 3 failures in a row it rests 30 minutes | live, kept 1 hour |
+| Google Flights via SerpApi, [Scrape.do](https://scrape.do/documentation/google-scraper-api/flights/), [HasData](https://hasdata.com/apis/google-flights-api) | the 🔴 Live price button, shown only when the free check fails, in this order; Scrape.do and HasData only with a key in `scrapedo.key` / `hasdata.key` and only within their free credits (100 and 66 searches a month, counted by the server) | live, kept 1 hour |
 | Google Hotels via SerpApi, Xotelo (free) | stays in the Hotels page and the stay planner | live |
 | FlixBus, FlixTrain | buses and trains | live |
 
-Travelpayouts (Aviasales) is turned off: its fares were often days old and already sold out. Google searches stop when fewer than 30 SerpApi searches are left in the month, so hotels and the Live price button keep working. **Book** on a Google Hotels place uses one search to find its offers (the same place again within an hour is free); below 10 left it opens the place on Google Hotels instead. The same search asked again while it runs costs one search, and visitors through the public link get at most 20 new Google searches an hour (`LINK_PER_HOUR` in `server.js`). The badge at the top right shows the searches used this month.
+Travelpayouts (Aviasales) is turned off: its fares were often days old and already sold out. Free sources come first everywhere: SerpApi is used for flights only when Kiwi.com or free Google Flights do not answer. Explore searches stop when fewer than 30 SerpApi searches are left in the month, so hotels keep working. **Book** on a Google Hotels place uses one search to find its offers (the same place again within an hour is free); below 10 left it opens the place on Google Hotels instead. The same search asked again while it runs costs one search, and visitors through the public link get at most 20 new Google searches an hour (`LINK_PER_HOUR` in `server.js`). The badge at the top right shows the searches used this month.
 
 Other free services, no key needed: Open-Meteo (weather, sea temperature), Transitous (train times), Wikidata and OpenStreetMap (sights, city centres), MapLibre with OpenFreeMap (maps).
 
@@ -49,20 +50,20 @@ Always confirm the final price on the booking site. Visa rules change often too,
 
 You need [Node.js](https://nodejs.org) 18 or newer. There are no packages to install.
 
-1. *(Optional, for all airlines and hotel suggestions with prices)* Get a free [SerpApi](https://serpapi.com/manage-api-key) key (250 searches a month) and put it in `serpapi.key`. This file is git-ignored and never sent to the browser.
+1. *(Optional, for hotel suggestions with prices and as a flight backup)* Get a free [SerpApi](https://serpapi.com/manage-api-key) key (250 searches a month) and put it in `serpapi.key`. More flight backups, also free: a [Scrape.do](https://scrape.do) token in `scrapedo.key`, a [HasData](https://hasdata.com) key in `hasdata.key`. These files are git-ignored and never sent to the browser.
 2. *(Hotels without a key)* Without it, the stay planner still shows suggestions from the free source (fewer places, and it takes 10–20 seconds per city).
 3. Double-click **`start.bat`** (Windows), or run `npm start` / `node server.js`.
 4. The site opens at **http://localhost:8080**.
 
-You can also open `index.html` directly as a file. That works, but only with Ryanair prices.
+You can also open `index.html` directly as a file. Flights still show every airline (Ryanair and Kiwi.com); hotel prices and the Google Flights check need the server.
 
-**Server settings** (environment variables): `PORT` (default 8080), `HOST` (default 127.0.0.1; use 0.0.0.0 to serve your network), `NO_OPEN=1` (don't open a browser), `SERPAPI_KEY` (instead of `serpapi.key`), `VISITS_DIR` (where the visit counter writes).
+**Server settings** (environment variables): `PORT` (default 8080), `HOST` (default 127.0.0.1; use 0.0.0.0 to serve your network), `NO_OPEN=1` (don't open a browser), `SERPAPI_KEY`, `SCRAPEDO_KEY`, `HASDATA_KEY` (instead of the `.key` files), `NO_GFREE=1` (no free Google Flights), `VISITS_DIR` (where the visit counter writes).
 
 **Share it from your PC:** `start-public.bat` starts the server and a Cloudflare quick tunnel (`winget install --id Cloudflare.cloudflared -e` once). It prints a `https://….trycloudflare.com` address that changes every time.
 
 **Run it on a home server:** clone the repo, copy `serpapi.key`, and run `node server.js` with `HOST=0.0.0.0 NO_OPEN=1` as a service (e.g. a systemd user unit). Update with `git pull` and a restart.
 
-**Streamlit:** `streamlit run streamlit_app.py` (needs `pip install -r requirements.txt`) shows the pages inside one Streamlit app. There is no server there, so only Ryanair prices work. A new page must be added to `PAGES` in `streamlit_app.py`.
+**Streamlit:** `streamlit run streamlit_app.py` (needs `pip install -r requirements.txt`) shows the pages inside one Streamlit app. There is no server there: flights still show every airline (Ryanair and Kiwi.com), hotel prices need the server. A new page must be added to `PAGES` in `streamlit_app.py`.
 
 **How many people visited?** Run `node stats.js` on the computer that serves the site (last 7 days; `node stats.js 30` for 30). It counts people, page views and devices with a random code in a cookie. No names or IP addresses are stored, and days older than 90 are deleted.
 

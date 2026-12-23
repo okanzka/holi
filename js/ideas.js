@@ -1,5 +1,6 @@
 /* ============ Heybe — Travel ideas: the 6 best round trips in the chosen days (default: the next 30) ============
-   Ryanair (live) + all airlines live from Google Flights Explore (weekend trips, when the local server has a SerpApi key).
+   Ryanair (live) + every airline live from Kiwi.com (free); Google Flights Explore (weekend trips, local server with a SerpApi key)
+   only when Kiwi does not answer.
    Cheapest first, but one place per country first, so the list is varied (e.g. Morocco, Lebanon, Spain). */
 const IDEAS = {
   KEY:'ideas.from', WHEN_KEY:'ideas.when', STAY_KEY:'ideas.stay', DAYS:30, MIN_N:2, MAX_N:7, LONG_N:14, COUNT:6, AHEAD:365,
@@ -92,12 +93,21 @@ const IDEAS = {
   async find(fromCode,w,signal,auto){
     if(this.tooShort(w)) return [];
     const cur=H.trip().currency||'EUR', q={from:fromCode,...w,currency:cur,signal};
-    const [ry,tp,g]=await Promise.all([
+    const soft=p=>p.catch(e=>{ if(/cancelled/.test(e&&e.message)) throw e; return null; });
+    const kiwi=c=>soft(KIWI.anywhere({...w,from:[fromCode],to:null,currency:c,signal}));
+    let [ry,tp,kw]=await Promise.all([
       RYANAIR.roundTrips(q).then(r=>r.map(x=>({...x,src:'ryanair',airline:'FR'}))).catch(()=>null),
       TP.available().then(ok=>ok?TP.roundTrips(q):[]).catch(()=>null),
-      this.google(fromCode,w,cur,signal,auto).catch(()=>null) ]);
+      kiwi(cur) ]);
+    // Ryanair has no prices in some currencies (TRY): it answers in EUR, so the others are asked in the same currency and the prices compare
+    const c=(ry&&ry[0]&&ry[0].cur)||cur;
+    if(c!==cur&&kw) kw=await kiwi(c);
+    const kiwiOk=!!(kw&&kw.length);
+    if(ry) kw=(kw||[]).filter(d=>!(d.carriers||[]).every(x=>H.RY.includes(x)));   // Ryanair answered: its own live price, not a resold one
+    // Google Flights Explore (250 searches a month) only when Kiwi found nothing
+    const g=kiwiOk?[]:await this.google(fromCode,w,c,signal,auto).catch(()=>null);
     NET.check(signal);
-    const list=this.pick([...(ry||[]),...(tp||[]),...(g||[])],fromCode,w);
+    const list=this.pick([...(ry||[]),...(tp||[]),...(kw||[]),...(g||[])],fromCode,w);
     if(!list.length&&ry===null) throw new Error('Could not load prices');   // Ryanair, the main source, failed: "nothing found" would be wrong
     return list;
   },

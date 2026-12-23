@@ -928,6 +928,120 @@ const EXPLORE = {
   },
 };
 
+/* ---------- Kiwi.com: every airline, live, free, no key ----------
+   The GraphQL API kiwi.com's own website uses. It allows browser access, so it works everywhere: the local server,
+   Streamlit and the MCP server. Only trips you can fly on one booking: no self-transfer, no airport change,
+   no bag re-check at a stop, no tickets glued by Kiwi ("virtual interlining"), no hidden-city or throw-away tricks.
+   At most 1 stop (none with "Direct only"). Prices are for 1 adult, like Ryanair's. */
+const KIWI = {
+  URL:'https://api.skypicker.com/umbrella/v2/graphql?featureName=',
+  TTL:10*60e3, _c:new Map(),
+  CABIN:{economy:'ECONOMY',premium_economy:'PREMIUM_ECONOMY',business:'BUSINESS',first:'FIRST_CLASS'},
+  SEG:'sectorSegments{segment{code carrier{code name} source{localTime station{code}} destination{localTime station{code}}} layover{isBaggageRecheck isStationChange}}',
+  /* one GraphQL call. The same call within 10 minutes is answered from memory; a failed one is not kept.
+     A cancelled search stops waiting, but the request runs on, so the next search can use it. */
+  async gql(name,query,variables,signal){
+    NET.check(signal);
+    const k=name+JSON.stringify(variables), now=Date.now();
+    let hit=this._c.get(k);
+    if(!hit||now-hit.t>=this.TTL){
+      for(const [x,v] of this._c) if(now-v.t>=this.TTL) this._c.delete(x);
+      // no-referrer: with the page's address in Referer, Kiwi answers with no trips at all
+      const p=NET.json(this.URL+name,{method:'POST',headers:{'content-type':'application/json'},referrerPolicy:'no-referrer',body:JSON.stringify({query,variables})},20000).then(r=>{
+        const j=r.data||{}, d=j.data?Object.values(j.data)[0]:null;
+        if(!r.ok||!d) throw new Error('Kiwi '+r.status+(j.errors&&j.errors[0]?' '+j.errors[0].message:''));
+        if(d.__typename==='AppError') throw new Error('Kiwi '+(d.message||d.code));
+        return d; });
+      hit={t:now,p}; this._c.set(k,hit);
+      p.catch(()=>{ if(this._c.get(k)===hit) this._c.delete(k); });
+    }
+    const stop=signal&&new Promise((_,no)=>signal.addEventListener('abort',()=>no(new Error('cancelled')),{once:true}));
+    const d=await (stop?Promise.race([hit.p,stop]):hit.p);
+    NET.check(signal); return d;
+  },
+  days:(a,b)=>({start:a+'T00:00:00',end:(b||a)+'T23:59:59'}),
+  /* 'NUE' / ['NUE','MUC'] / 'C:ES' / null (anywhere) → Kiwi place ids */
+  ids:c=>({ids:(Array.isArray(c)?c:c?[c]:[]).map(x=>H.isCountry(x)?'Country:'+x.slice(2):'Station:airport:'+x)}),
+  vars(s,{currency,direct,cabin,limit}){
+    return {s:{...s,passengers:{adults:1},cabinClass:{cabinClass:this.CABIN[cabin]||'ECONOMY',applyMixedClasses:false}},
+      f:{limit,maxStopsCount:direct?0:1,transportTypes:['FLIGHT'],enableSelfTransfer:false,allowDifferentStationConnection:false,enableThrowAwayTicketing:false,enableTrueHiddenCity:false},
+      o:{partner:'skypicker',currency:String(currency||'EUR').toLowerCase(),locale:'en',sortBy:'PRICE',storeSearch:false}};
+  },
+  query(field,input,body){ return `query($s:${input},$f:ItinerariesFilterInput,$o:ItinerariesOptionsInput){${field}(search:$s,filter:$f,options:$o){__typename ...on AppError{code message} ${body}}}`; },
+  itin(rt,from,to,o){
+    const it={source:this.ids(from),destination:this.ids(to),outboundDepartureDate:this.days(o.outFrom,o.outTo)};
+    if(rt){ it.inboundDepartureDate=this.days(o.inFrom,o.inTo); it.nightsCount={start:Math.max(1,o.minN||1),end:o.maxN||60}; }
+    return it;
+  },
+  /* an itinerary → the Heybe fare shape (like RYANAIR's), or null when it is not one real booking */
+  norm(it,cur,at){
+    const legs=[it.outbound||it.sector,it.inbound].filter(Boolean);
+    if(!legs.length||!it.price||(it.travelHack&&it.travelHack.isVirtualInterlining)) return null;
+    if(legs.some(l=>!l.sectorSegments||!l.sectorSegments.length||l.sectorSegments.some(s=>s.layover&&(s.layover.isBaggageRecheck||s.layover.isStationChange)))) return null;
+    const [o,b]=legs.map(l=>l.sectorSegments.map(s=>s.segment)), last=x=>x[x.length-1];
+    const dest=last(o).destination.station.code, a=AP.byCode(dest), al=o[0].carrier.code, inAl=b&&b[0].carrier.code!==al?b[0].carrier.code:undefined;
+    const names=[...new Set([o,b||[]].flat().filter(s=>s.carrier.code!==inAl).map(s=>s.carrier.name||s.carrier.code))];
+    const bo=it.bookingOptions&&it.bookingOptions.edges&&it.bookingOptions.edges[0], url=bo&&bo.node&&bo.node.bookingUrl;
+    return {src:'kiwi',origin:o[0].source.station.code,dest,destCity:a?(a.city||a.name):dest,country:a?a.country:'',
+      outDep:o[0].source.localTime,outArr:last(o).destination.localTime,inDep:b?b[0].source.localTime:null,inArr:b?last(b).destination.localTime:null,
+      pp:+it.price.amount,cur:String(cur||'EUR').toUpperCase(),airline:al,inAirline:inAl,alName:names.join(', '),carriers:[...new Set([o,b||[]].flat().map(s=>s.carrier.code))],
+      outFlight:al+o[0].code,inFlight:b?b[0].carrier.code+b[0].code:undefined,stops:o.length-1,rstops:b?b.length-1:0,
+      link:url?(/^https?:/.test(url)?url:'https://www.kiwi.com'+url):null,at};
+  },
+  /* real trips on one route in a date window, cheapest first: a round trip when inFrom is given */
+  async trips({from,to,outFrom,outTo,inFrom,inTo,minN,maxN,currency,direct,cabin,limit=20,signal}){
+    const rt=!!inFrom, at=Date.now();
+    const body=`...on Itineraries{itineraries{...on ${rt?'ItineraryReturn':'ItineraryOneWay'}{price{amount} travelHack{isVirtualInterlining} bookingOptions{edges{node{bookingUrl}}} `+
+      (rt?`outbound{${this.SEG}} inbound{${this.SEG}}`:`sector{${this.SEG}}`)+'}}}';
+    const d=await this.gql(rt?'SearchReturnItinerariesQuery':'SearchOneWayItinerariesQuery',
+      this.query(rt?'returnItineraries':'onewayItineraries',rt?'SearchReturnInput':'SearchOnewayInput',body),
+      this.vars({itinerary:this.itin(rt,from,to,{outFrom,outTo,inFrom,inTo,minN,maxN})},{currency,direct,cabin,limit}),signal);
+    const out=(d.itineraries||[]).map(it=>this.norm(it,currency,at)).filter(Boolean).sort((a,b)=>a.pp-b.pp);
+    out.full=(d.itineraries||[]).length>=Math.min(limit,50);   // Kiwi sends at most 50: more trips may exist
+    return out;
+  },
+  /* the cheapest real trip to every city (to: null), to the cities of a country ('C:ES') or to one airport, from up to 6 airports (or a country).
+     One search finds the cheapest city list; the cheapest `deep` cities are then searched on their own in the same window
+     to learn the airline, the stops and the booking link (Kiwi's city list has none). A city with no real trip is dropped. */
+  async anywhere({from,to,outFrom,outTo,inFrom,inTo,minN,maxN,currency,direct,cabin,deep=24,signal}){
+    const rt=!!inFrom, src=(Array.isArray(from)?from:[from]).filter(Boolean).slice(0,6);
+    const body='...on OnePerCityItineraries{itineraries{price{amount} source{station{code}} destination{station{code}}}}';
+    const d=await this.gql(rt?'SearchReturnOnePerCityItinerariesQuery':'SearchOneWayOnePerCityItinerariesQuery',
+      this.query(rt?'returnOnePerCityItineraries':'onewayOnePerCityItineraries',rt?'SearchReturnInput':'SearchOnewayInput',body),
+      this.vars({itinerary:this.itin(rt,src,to,{outFrom,outTo,inFrom,inTo,minN,maxN})},{currency,direct,cabin,limit:300}),signal);
+    const cities=(d.itineraries||[]).filter(x=>x.price&&x.source&&x.destination&&!src.includes(x.destination.station.code))
+      .map(x=>({from:x.source.station.code,to:x.destination.station.code,pp:+x.price.amount})).sort((a,b)=>a.pp-b.pp).slice(0,deep);
+    const out=[];
+    await pool(cities,4,async c=>{
+      try{ const t=await this.trips({from:c.from,to:c.to,outFrom,outTo,inFrom,inTo,minN,maxN,currency,direct,cabin,limit:10,signal}); if(t[0]) out.push(t[0]); }
+      catch(e){ if(/cancelled/.test(e&&e.message)) throw e; } },signal);
+    NET.check(signal);
+    return out;
+  },
+  /* {YYYY-MM-DD: fare} with the cheapest real one-way flight each day, start..end (like RYANAIR.perDay, plus airline, stops and link).
+     When that is a Ryanair flight, the cheapest other airline rides along as .alt. Kiwi sends at most 50 trips per search,
+     so the days are asked a week at a time, and a week that came back full is asked again day by day for the days it left out. */
+  async perDay(from,to,start,end,currency,direct,cabin,signal){
+    const today=H.fmt(new Date()); if(start<today) start=today;
+    const weeks=[]; for(let d=H.parse(start);H.fmt(d)<=end;d=H.add(d,7)){ const e=H.fmt(H.add(d,6)); weeks.push([H.fmt(d),e>end?end:e]); }
+    const trips=[], again=[], ask=(a,b)=>this.trips({from,to,outFrom:a,outTo:b,currency,direct,cabin,limit:50,signal});
+    await pool(weeks,3,async([a,b])=>{ const t=await ask(a,b); trips.push(...t); if(!t.full) return;
+      const have=new Set(t.map(x=>x.outDep.slice(0,10)));
+      for(let d=H.parse(a);H.fmt(d)<=b;d=H.add(d,1)) if(!have.has(H.fmt(d))) again.push(H.fmt(d)); },signal);
+    await pool(again,3,async d=>{ trips.push(...await ask(d,d)); },signal);
+    const best=new Map(); trips.forEach(t=>H.keepBest(best,t.outDep.slice(0,10),t));
+    const day=t=>({price:t.pp,cur:t.cur,dep:t.outDep,arr:t.outArr,airline:t.airline,alName:t.alName,stops:t.stops,link:t.link,at:t.at,src:'kiwi',outFlight:t.outFlight});
+    const out={}; best.forEach((t,k)=>{ out[k]=day(t); if(t.alt) out[k].alt=day(t.alt); });
+    return out;
+  },
+  /* the page to book a fare for these travellers (Kiwi's link is for 1 adult). After an hour, or with no link: Kiwi's search for the same days */
+  book(d,adults=1,children=0){
+    if(d.link&&(!d.at||Date.now()-d.at<3600e3)) return d.link.replace(/([?&]passengers=)[^&]*/,`$1${adults}-${children}-0`);
+    return this.searchUrl({from:d.origin,to:d.dest,dep:String(d.outDep||d.dep||'').slice(0,10),ret:d.inDep?String(d.inDep).slice(0,10):null,adults,children});
+  },
+  searchUrl(o){ return `https://www.kiwi.com/en/search/results/${o.from}/${o.to}/${o.dep}/${o.ret||'no-return'}?adults=${o.adults||1}&children=${o.children||0}&sortBy=price`; },
+};
+
 /* ---------- all airlines: Travelpayouts (Aviasales Data API) through the local server ----------
    Prices are cached from recent searches (not live) but cover every airline.
    Only works when the site is opened from server.js (http://localhost:8080). */
@@ -1029,12 +1143,23 @@ const TP = {
 
 /* cheapest fare per day from every source we have: Ryanair (live) + all airlines (Travelpayouts, cached) */
 const FARES = {
-  async perDay(from,to,months,currency,direct,signal){
-    const [ry,tp]=await Promise.all([
+  /* the cheapest fare each day a→b: Ryanair live, plus every other airline live from Kiwi (o.kiwi=[first,last] day: Kiwi is asked
+     for those days only, o.cabin) and Travelpayouts when it is on. Ryanair's own price wins for a Ryanair flight and on a tie;
+     when the day's best is Ryanair, the cheapest other airline rides along as .alt (for "Without Ryanair"). */
+  async perDay(from,to,months,currency,direct,signal,o={}){
+    const soft=p=>p.catch(e=>{ if(/cancelled/.test(e&&e.message)) throw e; return {}; });   // another source failing must not hide Ryanair
+    const [ry,tp,kw]=await Promise.all([
       RYANAIR.perDay(from,to,months,currency,signal).then(r=>{ Object.values(r).forEach(v=>{ v.airline='FR'; v.stops=0; v.src='ryanair'; delete v.alt; }); return r; }),
-      TP.available().then(ok=>ok?TP.perDay(from,to,months,currency,direct,signal):{}) ]);
-    const out={...tp};
-    Object.entries(ry).forEach(([d,v])=>{ const t=out[d]; if(!t||v.price<=t.price){ out[d]=v; if(t&&!H.isRyanair(t)) v.alt=t; } });   // live Ryanair wins ties; the other airline stays as .alt
+      TP.available().then(ok=>ok?TP.perDay(from,to,months,currency,direct,signal):{}),
+      o.kiwi?soft(KIWI.perDay(from,to,o.kiwi[0],o.kiwi[1],currency,direct,o.cabin,signal)):{} ]);
+    const out={};
+    new Set([...Object.keys(ry),...Object.keys(tp),...Object.keys(kw)]).forEach(d=>{
+      const r=ry[d], others=[tp[d],tp[d]&&tp[d].alt,kw[d],kw[d]&&kw[d].alt].filter(v=>v&&!(r&&H.isRyanair(v)));   // Ryanair answered: its own price, not a resold one
+      const pool=[r,...others].filter(Boolean); if(!pool.length) return;
+      pool.forEach(v=>{ delete v.alt; });
+      const top=pool.reduce((a,b)=>b.price<a.price?b:a), other=pool.filter(v=>!H.isRyanair(v)).reduce((a,b)=>!a||b.price<a.price?b:a,null);
+      if(other&&other!==top&&H.isRyanair(top)) top.alt=other;
+      out[d]=top; });
     if(ry[NET.FAILED]&&!Object.keys(out).length) out[NET.FAILED]=true;   // nothing at all, and Ryanair did not answer
     return out;
   },

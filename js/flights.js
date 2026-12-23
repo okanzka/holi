@@ -52,19 +52,29 @@ async function loadAnywhere(){
     : [T.from,...(T.nearby?AP.near(T.from,250,5).map(a=>a.code):[])]).filter(c=>c!==toAirport);   // Spain → Palma: Palma is not a departure
   if(any.key!==key) return;
   const toCC=H.isCountry(T.to)?T.to.slice(2):null;
+  const rt=T.tripType==='rt';
+  // every airline, live and free: Kiwi.com, side by side with Ryanair (not From = Anywhere: Kiwi lists one trip per destination)
+  const kiwi=cur=>KIWI.anywhere({from:fromCountry?[T.from]:origins,to:toAirport||(toCC?T.to:null),outFrom:r.outFrom,outTo:r.outTo,
+    ...(rt?{inFrom:r.inFrom,inTo:r.inTo,minN:T.minNights||1,maxN:60}:{}),currency:cur,direct:!!T.direct,cabin:T.cabin,signal}).catch(e=>e);
+  const kiwiFirst=fromAny?null:kiwi(T.currency);
   // ask Ryanair a few airports at a time
   const res=[]; const queue=[...origins];
-  await Promise.all(Array.from({length:6},async()=>{ while(queue.length&&!signal.aborted){ const o=queue.shift();
-    try{ res.push({ok:true,v:await (T.tripType==='rt'
+  await Promise.all([kiwiFirst,...Array.from({length:6},async()=>{ while(queue.length&&!signal.aborted){ const o=queue.shift();
+    try{ res.push({ok:true,ry:o,v:await (rt
       ? RYANAIR.roundTrips({from:o,to:toAirport,...r,minN:T.minNights||1,maxN:60,currency:T.currency,signal})
       : RYANAIR.oneWays({from:o,to:toAirport,outFrom:r.outFrom,outTo:r.outTo,currency:T.currency,signal}))}); }
-    catch(e){ res.push({ok:false}); } } }));
-  // every airline, live: Google Flights Explore for your exact dates (local server only; one search per airport, so not from a whole country)
-  const gNights=T.tripType==='rt'?H.diff(H.parse(T.start),H.parse(T.end)):0;   // Google prices your exact dates: too short for the shortest stay, skip it
-  if(!fromAny&&!fromCountry&&!(T.tripType==='rt'&&T.minNights&&gNights<T.minNights)&&await EXPLORE.available()){   // one way: Shortest stay is only for the budget
-    const rt=T.tripType==='rt';
-    // Ryanair has no prices in some currencies (TRY): it answers in EUR, so Google is asked in the same currency and the prices compare
-    const ry=res.find(x=>x.ok&&x.v.length), cur=(ry&&ry.v[0].cur)||T.currency;
+    catch(e){ res.push({ok:false}); } } })]);
+  if(any.key!==key||signal.aborted) return;
+  // Ryanair has no prices in some currencies (TRY): it answers in EUR, so the other sources are asked in the same currency and the prices compare
+  const ry=res.find(x=>x.ok&&x.v.length), cur=(ry&&ry.v[0].cur)||T.currency;
+  let kw=kiwiFirst&&await kiwiFirst;
+  if(kiwiFirst&&cur!==T.currency&&Array.isArray(kw)) kw=await kiwi(cur);
+  if(any.key!==key||signal.aborted) return;
+  const kiwiOk=Array.isArray(kw)&&kw.length>0;
+  if(kiwiOk) res.push({ok:true,kiwi:true,v:kw}); else if(kw) console.warn('Kiwi',kw);
+  // Google Flights Explore (SerpApi, 250 searches a month) only when Kiwi did not answer: your exact dates, local server only, one search per airport
+  const gNights=rt?H.diff(H.parse(T.start),H.parse(T.end)):0;   // Google prices your exact dates: too short for the shortest stay, skip it
+  if(!kiwiOk&&!fromAny&&!fromCountry&&!(rt&&T.minNights&&gNights<T.minNights)&&await EXPLORE.available()){   // one way: Shortest stay is only for the budget
     const gKey=JSON.stringify([key,cur]);
     if(auto&&lastG.key===gKey&&Date.now()-lastG.at<3600e3) res.push(...lastG.res);   // back to an open tab: no new Google search within the hour
     else if(!auto){
@@ -87,8 +97,10 @@ async function loadAnywhere(){
   if(any.key!==key||signal.aborted) return;        // a newer search started
   // from one airport: cheapest per destination. From a country: cheapest per departure+destination pair
   const best=new Map(); let failed=0;
+  const ryOk=new Set(res.filter(x=>x.ok&&x.ry).map(x=>x.ry));
   res.forEach(x=>{ if(!x.ok){ failed++; return; }
     x.v.forEach(d=>{ const a=AP.byCode(d.dest); d.cc=a?a.cc:'';
+      if(x.kiwi&&ryOk.has(d.origin)&&(d.carriers||[]).every(c=>H.RY.includes(c))) return;   // Ryanair answered for this airport: its own live price, not a resold one
       if(toCC && d.cc!==toCC) return;
       if(!fromAny && !toAirport && origins.includes(d.dest)) return;   // skip domestic hops inside the origin set (unless that airport was asked for)
       H.keepBest(best,(fromCountry||fromAny)?d.origin+'>'+d.dest:d.dest,d); }); });
@@ -191,7 +203,7 @@ function renderAnywhere(){
       ${altLine(d)}
       ${budgetOn()?stayLine(d):`<div class="meta">≈ ${H.money(d.total,d.cur)} for ${pax()} traveller${pax()>1?'s':''}</div>`}
       <div class="actions">
-        <a class="btn primary sm" target="_blank" rel="noopener" href="${H.esc(dealBook(d))}">Book${!d.src||d.src==='ryanair'?' on Ryanair':''} ↗</a>
+        <a class="btn primary sm" target="_blank" rel="noopener" href="${H.esc(dealBook(d))}">Book${!d.src||d.src==='ryanair'?' on Ryanair':d.src==='kiwi'?' on Kiwi.com':''} ↗</a>
         <button class="btn ghost sm" data-route="${d.dest}" data-origin="${d.origin}">📅 All dates</button>
         <button class="btn ghost sm" data-hotel="${d.key}">🏨 Stays</button>${dealShare(d)}</div></div>`).join('');
   renderDealList();
@@ -247,6 +259,7 @@ function renderAlChips(list){
 }
 const dealBook=d=>d.src==='google'?FLIGHT_SITES[0].url({from:d.origin,to:d.dest,dep:d.dep,ret:d.ret,adults:T.adults,children:T.children,cabin:T.cabin})   // Google's own link is for 1 adult
   :d.src==='tp'?(d.link||FLIGHT_SITES[0].url({from:d.origin,to:d.dest,dep:d.dep,ret:d.ret,adults:T.adults,children:T.children,cabin:T.cabin}))
+  :d.src==='kiwi'?KIWI.book(d,T.adults,T.children)
   :RYANAIR.bookUrl({from:d.origin,to:d.dest,dep:d.dep,ret:d.ret,adults:T.adults,children:T.children});
 const dealShare=d=>SHARE.btn(SHARE.flight({from:d.origin,to:d.dest,dep:d.dep,ret:d.ret,pp:d.pp,cur:d.cur,url:dealBook(d)}));
 const stopTag=d=>{ const n=Math.max(d.stops||0,d.rstops||0);
@@ -256,7 +269,11 @@ const stopTag=d=>{ const n=Math.max(d.stops||0,d.rstops||0);
 
 const srcTag=d=>d.src==='tp'?'<span class="fn" title="Recent price found on Aviasales; the final price may differ"> · recent price</span>'
   :d.src==='google'?`<span class="fn" title="Live price on Google Flights${d.at?', checked at '+new Date(d.at).toTimeString().slice(0,5):''}, for these exact dates"> · live · Google</span>`
+  :d.src==='kiwi'?'<span class="fn" title="Live price on Kiwi.com for 1 adult: one booking, no self-transfer"> · live · Kiwi.com</span>'
   :'<span class="fn"> · live</span>';
+/* the booking page for one day's fare a→b: Ryanair's own page, Kiwi's (for your travellers) or the source's link */
+const fareBook=(v,from,to,day)=>!v?null:v.src==='ryanair'?RYANAIR.bookUrl({from,to,dep:day,ret:null,adults:T.adults,children:T.children})
+  :v.src==='kiwi'?KIWI.book({...v,origin:from,dest:to,outDep:v.dep||day},T.adults,T.children):v.link||null;
 
 /* the cheapest other airline when the best fare is Ryanair: "or Pegasus €80 · 1 stop · 12 Dec → 22 Dec" */
 const altLine=d=>{ const a=d.alt; if(!a) return '';
@@ -301,14 +318,14 @@ function bindDealButtons(root){
    ROUTE MODE — date grid for one destination
    ===================================================================== */
 async function loadLive(){
-  const r=range(), key=JSON.stringify([T.from,T.to,T.tripType,r,T.currency,T.direct]);
+  const r=range(), key=JSON.stringify([T.from,T.to,T.tripType,r,T.currency,T.direct,T.cabin]);
   if(live.key===key) return;
   live={key,out:{},back:{},loading:true};
   const signal=NET.begin('live');
   try{
   const [out,back]=await Promise.all([
-    FARES.perDay(T.from,T.to,monthsBetween(r.outFrom,r.outTo),T.currency,!!T.direct,signal),
-    T.tripType==='rt'?FARES.perDay(T.to,T.from,monthsBetween(r.inFrom,r.inTo),T.currency,!!T.direct,signal):Promise.resolve({})]);
+    FARES.perDay(T.from,T.to,monthsBetween(r.outFrom,r.outTo),T.currency,!!T.direct,signal,{kiwi:[r.outFrom,r.outTo],cabin:T.cabin}),
+    T.tripType==='rt'?FARES.perDay(T.to,T.from,monthsBetween(r.inFrom,r.inTo),T.currency,!!T.direct,signal,{kiwi:[r.inFrom,r.inTo],cabin:T.cabin}):Promise.resolve({})]);
   if(live.key!==key) return;
   live.out=out; live.back=back; live.loading=false; renderRoute();
   }catch(e){ if(live.key!==key||/cancelled/.test(e&&e.message)) throw e;
@@ -362,7 +379,7 @@ function renderRoute(){
       <div class="meta">${c.ret?H.count(c.nights,'night')+' · ':''}${shiftText(c)}</div>
       ${c.best?`<div class="price">${H.money(c.best.p,c.best.cur)}</div><div class="meta">${c.best.live?c.al.map(x=>H.alLogo(x)).join('')+' ':''}${pax()} traveller${pax()>1?'s':''} · ${H.esc(c.best.src)}${c.best.live?` · ${H.money(c.livePP,c.liveCur)} pp`:''}</div>`:''}
       <div class="actions">
-        ${c.ryan?`<a class="btn primary sm" target="_blank" rel="noopener" href="${H.esc(RYANAIR.bookUrl(opts(c.ds,c.rs)))}">Ryanair ↗</a>`:(c.legs||[]).map((l,i)=>l.link?`<a class="btn primary sm" target="_blank" rel="noopener" href="${H.esc(l.link)}">${i?'Return':'Outbound'} ↗</a>`:'').join('')}
+        ${c.ryan?`<a class="btn primary sm" target="_blank" rel="noopener" href="${H.esc(RYANAIR.bookUrl(opts(c.ds,c.rs)))}">Ryanair ↗</a>`:(c.legs||[]).map((l,i)=>{ const u=fareBook(l,i?T.to:T.from,i?T.from:T.to,i?c.rs:c.ds); return u?`<a class="btn primary sm" target="_blank" rel="noopener" href="${H.esc(u)}">${i?'Return':'Outbound'} ↗</a>`:''; }).join('')}
         <a class="btn ${c.liveTotal!=null&&(c.ryan||(c.legs||[]).some(l=>l.link))?'ghost':'primary'} sm" target="_blank" rel="noopener" href="${H.esc(FLIGHT_SITES[0].url(opts(c.ds,c.rs)))}">Google Flights ↗</a>
         <button class="btn ghost sm" data-pick="${c.ds}|${c.rs||''}">All sites</button>${SHARE.btn(dateText(c))}</div></div>`;
   }).join('');
@@ -394,40 +411,62 @@ function renderMatrix(C){
   m.querySelectorAll('td[data-k]').forEach(td=>td.onclick=()=>{ const [d,r]=td.dataset.k.split('|'); select(C.find(c=>c.ds===d&&(c.rs||'')===r)); });
 }
 
-/* live price for one date pair, every airline: Google Flights through SerpApi on the local server (1 search from the monthly quota) */
-const liveRes={}, livePending=new Set();
-const liveKey=c=>[T.from,T.to,c.ds,c.rs||'',T.adults||1,T.children||0,T.currency,T.cabin].join('|');   // everything the price depends on
+/* live price for one date pair, every airline, from Google Flights on the local server. Opening the dates asks it for free (no key);
+   only when that does not answer, the button asks the paid backups (SerpApi 250 searches a month, then Scrape.do, HasData). */
+const liveRes={}, livePending=new Set(), liveMiss={};   // liveMiss: key → {at,paid,msg} when the free check did not answer
+const liveKey=c=>[T.from,T.to,c.ds,c.rs||'',T.adults||1,T.children||0,T.currency,T.cabin,T.direct?1:0].join('|');   // everything the price depends on
+const liveServed=()=>/^https?:$/.test(location.protocol);
 async function liveQuota(){ try{ const r=await NET.json('/serpapi/usage',{},8000);
-  if(r.ok&&r.data&&r.data.ok&&r.data.left!=null) $('#liveQuota').textContent=`Google Flights, right now. ${r.data.left} of ${r.data.limit} live searches left this month.`; }catch(e){} }
+  if(r.ok&&r.data&&r.data.ok&&r.data.left!=null) $('#liveQuota').textContent=`Google Flights did not answer the free check. This uses 1 paid search: ${r.data.left} of ${r.data.limit} SerpApi searches left this month.`; }catch(e){} }
 function liveHtml(d){
+  const via={serpapi:'SerpApi',scrapedo:'Scrape.do',hasdata:'HasData'}[d.source];
   if(!d.flights.length) return '<div class="empty">Google Flights has no flights on these dates.</div>';
   const hm=s=>s?s.slice(11,16):'', lvl={low:'🟢 Cheaper than usual',typical:'🟡 Typical price',high:'🔴 Pricier than usual'}[d.level];
-  return `<p class="sub">${lvl?lvl+' · ':''}${d.roundTrip?'Round-trip price (outbound flight shown)':'One-way price'} · total for ${pax()} traveller${pax()>1?'s':''} · checked ${new Date(d.at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</p>
+  return `<p class="sub">${lvl?lvl+' · ':''}${d.roundTrip?'Round-trip price (outbound flight shown)':'One-way price'} · total for ${pax()} traveller${pax()>1?'s':''} · Google Flights${via?' via '+via:''}, checked ${new Date(d.at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</p>
     <div class="live-list">${d.flights.slice(0,8).map(f=>{ const a=f.legs[0]||{}, z=f.legs[f.legs.length-1]||{};
       return `<div class="live-row"><b>${H.money(f.price,T.currency)}</b><span>${H.esc(f.airlines.join(' + '))}</span><span>${hm(a.dep)}–${hm(z.arr)} · ${f.stops?f.stops+' stop'+(f.stops>1?'s':''):'direct'}</span></div>`; }).join('')}</div>
     ${d.link?`<a class="btn ghost sm" target="_blank" rel="noopener" href="${H.esc(d.link)}">Book on Google Flights ↗</a>`:''}`;
 }
+const liveErr=e=>`<div class="empty">${location.protocol==='about:'?'Live prices from Google Flights work only on the computer running start.bat.'
+  :e.status===404?'Close the start.bat window and open it again to turn on live prices.'
+  :e.message==='Request timed out'?'Google Flights took too long. Try again.'
+  :e.status?'Live price unavailable: '+H.esc(e.message):'Live prices from Google Flights need the local server: double-click start.bat.'}</div>`;
+/* the box for date pair c: the answer, "asking…", or the button (paid backups, or try the free check again) */
+function liveShow(c,err){
+  const k=liveKey(c), miss=liveMiss[k], res=liveRes[k], busy=livePending.has(k), served=liveServed();
+  $('#liveRes').innerHTML=busy?'<p class="sub">Asking Google Flights…</p>':res?liveHtml(res):err||(miss&&!miss.paid?`<p class="sub">${H.esc(miss.msg)}</p>`:'');   // paid: the line by the button says it
+  const btn=$('#liveBtn'), free=served&&miss&&!miss.paid;
+  btn.classList.toggle('hidden',busy||!!res||(served&&!miss));   // on the local server the free check runs by itself
+  btn.textContent=free?'↻ Try the free check again':'🔴 Live price · all airlines';
+  btn.onclick=()=>liveAsk(c,free);   // the paid button still asks the free source first, on the server
+  $('#liveQuota').textContent=busy||res?'':free?'Google Flights did not answer. Nothing is paid for: try again in a few minutes.'
+    :served?'Google Flights did not answer the free check. This uses 1 paid search.':'Google Flights, right now. Needs the computer running start.bat.';
+  if(served&&miss&&miss.paid&&!busy&&!res) liveQuota();
+}
+async function liveAsk(c,free){
+  const k=liveKey(c); if(livePending.has(k)) return;
+  livePending.add(k); liveShow(c);
+  let err=null;
+  try{ const p={from:T.from,to:T.to,dep:c.ds,ret:c.rs||'',adults:T.adults||1,children:T.children||0,currency:T.currency,cabin:T.cabin};
+    if(T.direct) p.direct='1'; if(free) p.free='1';
+    const r=await NET.json('/flights/live?'+new URLSearchParams(p),{},35000);
+    if(!r.ok||!r.data||!r.data.ok) throw Object.assign(new Error((r.data&&r.data.error)||'HTTP '+r.status),{status:r.status,paid:!!(r.data&&r.data.paid)});
+    liveRes[k]=r.data; delete liveMiss[k];
+    if(r.data.source&&r.data.source!=='google') QUOTA.refresh();
+  }catch(e){
+    if(free&&liveServed()) liveMiss[k]={at:Date.now(),paid:e.status===503&&e.paid,   // offer what is left
+      msg:e.message==='Request timed out'?'Google Flights took too long.':e.status?e.message:'Could not reach the server for the Google Flights check.'};
+    else err=liveErr(e);
+  }
+  livePending.delete(k);
+  if(selected&&liveKey(selected)===k) liveShow(c,err);     // still looking at the same dates
+}
 function liveSetup(c){
   const k=liveKey(c), ok=/^[A-Z]{3}$/.test(T.from)&&/^[A-Z]{3}$/.test(T.to);
   $('#liveBox').classList.toggle('hidden',!ok); if(!ok) return;
-  $('#liveRes').innerHTML=livePending.has(k)?'<p class="sub">Asking Google Flights…</p>':liveRes[k]?liveHtml(liveRes[k]):'';
-  liveQuota();
-  $('#liveBtn').onclick=async()=>{
-    if(livePending.has(k)) return; livePending.add(k); $('#liveRes').innerHTML='<p class="sub">Asking Google Flights…</p>';
-    let html;
-    try{ const r=await NET.json('/flights/live?'+new URLSearchParams({from:T.from,to:T.to,dep:c.ds,ret:c.rs||'',adults:T.adults||1,children:T.children||0,currency:T.currency,cabin:T.cabin}),{},35000);
-      if(!r.ok||!r.data||!r.data.ok) throw Object.assign(new Error((r.data&&r.data.error)||'HTTP '+r.status),{status:r.status});
-      liveRes[k]=r.data; html=liveHtml(r.data); liveQuota(); QUOTA.refresh();
-    }catch(e){
-      html=`<div class="empty">${location.protocol==='about:'?'Live prices for all airlines work only on the computer running start.bat.'
-        :e.status===404?'Close the start.bat window and open it again to turn on live prices.'
-        :e.status===503?'Live prices need a SerpApi key in serpapi.key next to server.js.'
-        :e.message==='Request timed out'?'Google Flights took too long. Try again.'
-        :e.status?'Live price unavailable: '+H.esc(e.message):'Live prices need the local server: double-click start.bat.'}</div>`;
-    }
-    livePending.delete(k);
-    if(selected&&liveKey(selected)===k) $('#liveRes').innerHTML=html;     // still looking at the same dates
-  };
+  const miss=liveMiss[k];   // a free check that did not answer is not asked again by itself for 10 minutes
+  if(liveServed()&&!liveRes[k]&&!livePending.has(k)&&!(miss&&Date.now()-miss.at<600e3)) liveAsk(c,true);
+  else liveShow(c);
 }
 
 function select(c){ selected={ds:c.ds,rs:c.rs}; renderRoute(); $('#detail').scrollIntoView({behavior:'smooth',block:'start'}); }
@@ -753,7 +792,7 @@ function renderMeetList(){
 const cal={view:H.load('calView','week'),route:'',outAnchor:null,backAnchor:null,outMonth:null,backMonth:null,data:{},loaded:new Set(),pending:new Set(),failed:new Set()};
 const WD=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 function priceFmt(n,cur){ try{ return new Intl.NumberFormat('en',{style:'currency',currency:cur||T.currency,maximumFractionDigits:0}).format(n); }catch(e){ return H.money(n,cur); } }
-const legKey=(a,b)=>`${a}-${b}-${T.currency}-${T.direct?1:0}`;
+const legKey=(a,b)=>`${a}-${b}-${T.currency}-${T.direct?1:0}-${T.cabin}`;
 
 /* make sure the months covering `dates` are loaded for leg a→b */
 function ensureMonths(a,b,dates){
@@ -761,7 +800,8 @@ function ensureMonths(a,b,dates){
   const months=[...new Set(dates.map(d=>d.slice(0,7)))].filter(m=>!cal.loaded.has(k+m)&&!cal.pending.has(k+m)&&!cal.failed.has(k+m));
   if(!months.length) return;
   months.forEach(m=>{ cal.pending.add(k+m); const pend=cal.pending;   // one month per call: a month that fails must not hide behind one that loaded
-    FARES.perDay(a,b,[m+'-01'],T.currency,!!T.direct).then(res=>{
+    const last=H.fmt(new Date(+m.slice(0,4),+m.slice(5,7),0));   // the month's last day
+    FARES.perDay(a,b,[m+'-01'],T.currency,!!T.direct,undefined,{kiwi:[m+'-01',last],cabin:T.cabin}).then(res=>{
       if(pend!==cal.pending) return;   // a Search started over meanwhile: this answer is for a calendar that is gone
       const failed=!!res[NET.FAILED];   // timed out: show "try again", not "no flight"
       Object.assign(cal.data[k]=cal.data[k]||{},res); cal.pending.delete(k+m); (failed?cal.failed:cal.loaded).add(k+m); renderCal(); }); });
@@ -771,7 +811,7 @@ function dayInfo(a,b,ds){
   if(H.parse(ds)<today()) return {state:'past'};
   if(cal.failed.has(k+m)) return {state:'err'};
   if(!cal.loaded.has(k+m)) return {state:'load'};
-  const p=fareOf((cal.data[k]||{})[ds]); return p?{state:'ok',price:p.price,cur:p.cur,dep:p.dep,arr:p.arr,airline:p.airline||'FR',stops:p.stops||0,link:p.link||null,src:p.src||'ryanair'}:{state:'none'};
+  const p=fareOf((cal.data[k]||{})[ds]); return p?{state:'ok',price:p.price,cur:p.cur,dep:p.dep,arr:p.arr,airline:p.airline||'FR',alName:p.alName,stops:p.stops||0,link:p.link||null,at:p.at,src:p.src||'ryanair'}:{state:'none'};
 }
 function dayBtn(a,b,ds,sel,disabled,extra=''){
   const d=H.parse(ds), info=dayInfo(a,b,ds);
@@ -869,7 +909,7 @@ function renderCal(){
   const allRyan=o.src==='ryanair'&&(!rt||(b&&b.src==='ryanair'));
   const legBtn=(x,i)=>!x||x.state!=='ok'?'':x.src==='ryanair'
     ?`<a class="btn primary sm" target="_blank" rel="noopener" href="${H.esc(RYANAIR.bookUrl(i?{from:T.to,to:T.from,dep:T.end,ret:null,adults:T.adults,children:T.children}:{from:T.from,to:T.to,dep:T.start,ret:null,adults:T.adults,children:T.children}))}">${i?'Return':'Outbound'} on Ryanair ↗</a>`
-    :x.link?`<a class="btn primary sm" target="_blank" rel="noopener" href="${H.esc(x.link)}">${i?'Return':'Outbound'} ↗</a>`:'';
+    :(u=>u?`<a class="btn primary sm" target="_blank" rel="noopener" href="${H.esc(u)}">${i?'Return':'Outbound'}${x.src==='kiwi'?' on Kiwi.com':''} ↗</a>`:'')(fareBook(x,i?T.to:T.from,i?T.from:T.to,i?T.end:T.start));
   $('#calSum').innerHTML=`
     <div class="it" style="flex-direction:row;align-items:center;gap:8px">${sumAl.map(x=>H.alLogo(x)).join('')}<div class="it"><small>Airline</small><b>${H.esc(sumAl.map(x=>AIRLINES[x]||x).join(' + ')||'—')}</b></div></div>
     <div class="it"><small>Departure</small><b>${H.nice(H.parse(T.start))}${okO?' · '+H.time(o.dep):''}</b></div>
@@ -888,7 +928,7 @@ function renderCal(){
   const cs=$('#calStays'); if(cs) cs.onclick=()=>STAYS.start({cities:[STAYS.city(T.to,(okO&&o.arr?String(o.arr):T.start).slice(0,10),T.end)],flightPP:pp,cur,label:`${T.from} → ${H.cityOf(T.to)}`,
     flights:pp!=null&&allRyan?[{from:T.from,to:T.to,dep:T.start,ret:T.end,url:RYANAIR.bookUrl(q)}]
       :[[o,T.from,T.to,T.start],[b,T.to,T.from,T.end]].map(([x,f,t,d])=>({from:f,to:t,dep:d,url:x&&x.state==='ok'&&x.src==='ryanair'?RYANAIR.bookUrl({from:f,to:t,dep:d,ret:null,adults:T.adults,children:T.children})
-        :x&&x.link||FLIGHT_SITES[0].url({...q,from:f,to:t,dep:d,ret:null})}))});
+        :x&&x.state==='ok'&&fareBook(x,f,t,d)||FLIGHT_SITES[0].url({...q,from:f,to:t,dep:d,ret:null})}))});
 }
 
 /* =====================================================================
@@ -907,7 +947,7 @@ function stopOthers(keep){
 /* Search: everything is asked again (Ryanair per-day fares younger than 10 minutes still come from memory, so it stays quick) */
 let searchedAt=Date.now();
 function searchAgain(){ any.key=''; live.key=''; mc.key=''; meet.key=''; mine.key=''; cal.data={}; cal.loaded=new Set(); cal.pending=new Set(); cal.failed.clear();
-  Object.keys(liveRes).forEach(k=>delete liveRes[k]); searchedAt=Date.now(); }   // Google's live prices are asked again too, not shown from before
+  [liveRes,liveMiss].forEach(m=>Object.keys(m).forEach(k=>delete m[k])); searchedAt=Date.now(); }   // Google's live prices are asked again too, not shown from before
 const quiet=e=>{ if(!/cancelled/.test(e&&e.message)) console.warn(e); };   // a superseded search is not an error
 function render(){
   T=H.trip(); flex=T.flex; tripType=T.tripType;
@@ -1068,17 +1108,15 @@ document.addEventListener('DOMContentLoaded',()=>{
   renderAlMs([]);                                   // the Airlines menu shows before the first search too
   f.direct.addEventListener('change',submit);
   TP.available().then(ok=>{ document.body.classList.toggle('tp-on',ok);
-    // where the page runs decides the advice: the online copy (Streamlit, srcdoc = "about:") can never reach start.bat
-    const online=location.protocol==='about:', served=/^https?:$/.test(location.protocol);
-    $('#tpBanner').classList.toggle('hidden',ok||served);  // on the local server Ryanair-only is the plan: cached fares are off on purpose
-    if(!ok&&!served) $('#tpBanner').innerHTML=online?'ℹ️ <b>Online version: Ryanair prices only.</b> Other airlines (Pegasus, Wizz Air, SunExpress, THY…) need the local server, so they show only on the computer running <code>start.bat</code>, at <code>http://localhost:8080</code>.'
-      :'⚠️ <b>Showing Ryanair only.</b> You opened this page as a file. To see <b>every airline</b> (Pegasus, Wizz Air, SunExpress, THY…), close this tab and double-click <b><code>start.bat</code></b> in the site folder. The site then opens at <code>http://localhost:8080</code>.';
-    $('#srcNote').innerHTML=ok
-      ?'✈️ <b>All airlines</b>: Ryanair prices are <b>live</b>; other airlines (Pegasus, Wizz Air, SunExpress, THY, Lufthansa and more) come from <b>recent Aviasales searches</b> and can change. Always check the final price on the booking site.'
-      :served?'✈️ <b>Live prices only.</b> Ryanair fares are live for every day around your dates. <b>Every other airline</b> (Pegasus, AJet, easyJet, Lufthansa…) comes live from Google Flights for your exact dates when you search Anywhere or a country; for one route, open a date and press <b>🔴 Live price · all airlines</b>. Always check the final price on the booking site.'
-      :online?'ℹ️ <b>Ryanair only</b> in the online version. Every airline shows on the computer running <code>start.bat</code> (<code>http://localhost:8080</code>). Always check the final price on the booking site.'
-      :'⚠️ <b>Only Ryanair right now.</b> To add every airline, close this tab and double-click <code>start.bat</code> in the site folder. It opens the site at <code>http://localhost:8080</code>.';
-    $('#calSrc').innerHTML=ok?'<span class="live-tag" style="background:var(--b-bg);color:var(--b-fg)">All airlines</span>':H.alLogo('FR',true);
+    // every airline is live everywhere now (Kiwi.com answers the browser); only the Google Flights check of a date needs the server
+    const served=/^https?:$/.test(location.protocol);
+    $('#tpBanner').classList.add('hidden');
+    $('#srcNote').innerHTML=(ok
+      ?'✈️ <b>All airlines</b>: Ryanair and Kiwi.com prices are <b>live</b>; some other fares come from <b>recent Aviasales searches</b> and can change.'
+      :'✈️ <b>Live prices only.</b> Ryanair for every day around your dates, and <b>every other airline</b> (Pegasus, Wizz Air, easyJet, SunExpress, Lufthansa…) live from <b>Kiwi.com</b>: one booking, at most one stop, no self-transfer.'+
+        (served?' Open a date and Google Flights checks it too, for free.':' The live Google Flights check for a date works on the computer running <code>start.bat</code>.'))+
+      ' Always check the final price on the booking site.';
+    $('#calSrc').innerHTML='<span class="live-tag" style="background:var(--b-bg);color:var(--b-fg)">All airlines</span>';
     if(ok){ any.key=''; live.key=''; cal.data={}; cal.loaded=new Set(); cal.failed=new Set(); render(); } });   // filtering only: no new search needed
   document.querySelectorAll('#calView button').forEach(b=>b.onclick=()=>{ cal.view=b.dataset.v; H.save('calView',cal.view);
     cal.outMonth=T.start.slice(0,7); cal.backMonth=T.end.slice(0,7); renderCal(); });

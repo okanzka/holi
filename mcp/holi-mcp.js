@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* ============ Heybe — MCP server ============
-   Exposes Heybe's travel tools (live Ryanair fares, all-airline Travelpayouts prices,
+   Exposes Heybe's travel tools (live Ryanair fares, every other airline live from Kiwi.com,
    multi-city routes, Google Hotels prices, booking links) to any MCP client:
    the agent hub, Claude Code (`claude mcp add holi -- node <path>/mcp/holi-mcp.js`), etc.
 
@@ -95,7 +95,7 @@ async function handle(msg){
     case 'initialize':
       return ok(id, { protocolVersion: (params && params.protocolVersion) || '2025-06-18', capabilities: { tools: {} },
         serverInfo: { name: 'holi', version: VERSION },
-        instructions: 'Heybe travel tools: turn place names into codes with search_airports, then find_deals / route_calendar / find_multi_city for fares, search_hotels for hotels, make_links for booking links. Fares are Ryanair only (live); for other airlines give the make_links booking links (Google Flights and others).' });
+        instructions: 'Heybe travel tools: turn place names into codes with search_airports, then find_deals / route_calendar / find_multi_city for fares, search_hotels for hotels, make_links for booking links. Fares are live: Ryanair plus every other airline from Kiwi.com (find_deals, route_calendar); find_multi_city is Ryanair only. Give make_links for other booking sites (Google Flights and others).' });
     case 'ping': return ok(id, {});
     case 'tools/list': return ok(id, { tools: TOOLS });
     case 'tools/call': {

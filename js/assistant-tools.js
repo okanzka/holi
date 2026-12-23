@@ -9,7 +9,7 @@ const TOOLS=[
     description:'Look up airports or countries by name in any language (e.g. "Nürnberg", "ispanya", "London"). Returns IATA codes, and country codes like "C:ES" meaning every airport in that country. Use this to turn place names into codes before searching fares.',
     input_schema:{type:'object',properties:{query:{type:'string',description:'City, airport, country or code'}},required:['query']} },
   { name:'find_deals',
-    description:'Live Ryanair fares (per person) from an origin to many destinations at once, inside flexible date windows. Returns the cheapest option per destination, sorted by price. Use for "where can I go", "cheapest places", "anywhere" or country-wide questions. Omit the return dates for one-way. Covers Ryanair only.',
+    description:'Live fares (per person) from an origin to many destinations at once, inside flexible date windows: Ryanair, plus every other airline from Kiwi.com (one booking, at most 1 stop, no self-transfer). Returns the cheapest option per destination, sorted by price, with a booking link. Use for "where can I go", "cheapest places", "anywhere" or country-wide questions. Omit the return dates for one-way. With from "ANY" only Ryanair is searched.',
     input_schema:{type:'object',properties:{
       from:{type:'string',description:'Origin IATA code (e.g. "NUE"), a country as "C:DE" for all its airports, or "ANY" for every city with a direct flight to `to` (then `to` must be an airport or country)'},
       to:{type:'string',description:'"ANY" for everywhere (default), a destination IATA code, or a country as "C:ES"'},
@@ -22,7 +22,7 @@ const TOOLS=[
       max_results:{type:'integer',description:'Default 25'}},
       required:['from','depart_from','depart_to']} },
   { name:'route_calendar',
-    description:'Cheapest one-way Ryanair price for every day of the given months on one route, in both directions. Use it to find the cheapest exact dates once a destination is chosen.',
+    description:'Cheapest one-way price for every day of the given months on one route, in both directions, with its airline: Ryanair and every other airline from Kiwi.com (live). Use it to find the cheapest exact dates once a destination is chosen.',
     input_schema:{type:'object',properties:{
       from:{type:'string',description:'Origin IATA'}, to:{type:'string',description:'Destination IATA'},
       months:{type:'array',items:{type:'string'},description:'Months as YYYY-MM, e.g. ["2026-12"]'}},
@@ -84,11 +84,12 @@ async function runTool(name,input){
   }
   if(name==='route_calendar'){
     const months=(input.months||[]).slice(0,3).map(m=>m.slice(0,7)+'-01');
-    const [out,back]=await Promise.all([RYANAIR.perDay(input.from,input.to,months,T.currency),RYANAIR.perDay(input.to,input.from,months,T.currency)]);
-    const flat=o=>Object.fromEntries(Object.entries(o).sort().map(([d,v])=>[d,v.price]));
+    const m=months[months.length-1]||'', kw=months.length?{kiwi:[months[0],H.fmt(new Date(+m.slice(0,4),+m.slice(5,7),0))]}:{};   // Kiwi: first to last day
+    const [out,back]=await Promise.all([FARES.perDay(input.from,input.to,months,T.currency,false,undefined,kw),FARES.perDay(input.to,input.from,months,T.currency,false,undefined,kw)]);
+    const flat=o=>Object.fromEntries(Object.entries(o).sort().map(([d,v])=>[d,{price:v.price,airline:AIRLINES[v.airline]||v.airline||'Ryanair',stops:v.stops||0}]));
     const res={currency:(Object.values(out)[0]||Object.values(back)[0]||{}).cur||T.currency,outbound:flat(out),inbound:flat(back)};
     if(out[NET.FAILED]||back[NET.FAILED]) res.error='Could not reach Ryanair for some of these months. Try again in a minute.';   // not "no flights"
-    else if(!Object.keys(res.outbound).length&&!Object.keys(res.inbound).length) res.note='Ryanair has no flights on this route in these months.';
+    else if(!Object.keys(res.outbound).length&&!Object.keys(res.inbound).length) res.note='No flights found on this route in these months (Ryanair and Kiwi.com).';
     return res;
   }
   if(name==='find_deals'){
@@ -106,6 +107,13 @@ async function runTool(name,input){
       try{ got.push(...await (rt?RYANAIR.roundTrips({from:o,to:toAirport,...p,minN:input.min_nights||1,maxN:input.max_nights||60,currency:T.currency})
                                 :RYANAIR.oneWays({from:o,to:toAirport,outFrom:p.outFrom,outTo:p.outTo,currency:T.currency}))); }
       catch(e){ failed++; } } }));
+    // every other airline, live, from Kiwi.com (free); asked in the currency Ryanair answered in, so the prices compare
+    if(!fromAny){
+      const cur=(got[0]&&got[0].cur)||T.currency;
+      const kw=await KIWI.anywhere({from:fromCountry?[from]:origins,to:toAirport||(toCC?to:null),...p,...(rt?{minN:input.min_nights||1,maxN:input.max_nights||60}:{}),currency:cur}).catch(()=>[]);
+      const ryFrom=new Set(got.map(d=>d.origin));
+      got.push(...kw.filter(d=>!(ryFrom.has(d.origin)&&(d.carriers||[]).every(c=>H.RY.includes(c)))));   // Ryanair answered: its own live price
+    }
     // all other airlines (cached Aviasales prices) when the local server is running
     if(await TP.available()){
       const qs=fromAny?(toAirport?[{from:null,to:toAirport}]:AP.inCountry(toCC,8).map(a=>({from:null,to:a.code}))):origins.slice(0,10).map(o=>({from:o,to:toAirport}));
@@ -119,10 +127,11 @@ async function runTool(name,input){
       from:d.origin,to:d.dest,city:d.destCity,country:d.country,
       depart:d.outDep.replace('T',' ').slice(0,16),return:d.inDep?d.inDep.replace('T',' ').slice(0,16):null,
       nights:d.inDep?H.diff(H.parse(d.outDep.slice(0,10)),H.parse(d.inDep.slice(0,10))):null,price_per_person:d.pp,currency:d.cur,airline:AIRLINES[H.alOf(d)]||H.alOf(d),stops:Math.max(d.stops||0,d.rstops||0),
-      price_type:d.src==='tp'?'cached price (may be sold out)':'live Ryanair price',book:d.src==='tp'?d.link:null,
+      price_type:d.src==='tp'?'cached price (may be sold out)':d.src==='kiwi'?'live Kiwi.com price (one booking)':'live Ryanair price',
+      book:d.src==='tp'?d.link:d.src==='kiwi'?KIWI.book(d,T.adults||1,T.children||0):null,
       visa_turkish_passport:VISA.info(fromAny?d.origin:d.dest).label}));
-    return {airline:'Ryanair only (live prices); other airlines are not searched here, give make_links for them',origins_checked:origins,travellers:(T.adults||1)+(T.children||0),found:best.size,
-      deals,...(origins.length&&failed===origins.length?{error:'Could not reach Ryanair'}:{}),...(!deals.length?{note:'No Ryanair flights match. Try other dates, include_nearby, or a different origin.'}:{})};
+    return {airline:fromAny?'Ryanair only (live prices) when the origin is ANY; give make_links for other airlines':'Ryanair live, plus every other airline live from Kiwi.com',origins_checked:origins,travellers:(T.adults||1)+(T.children||0),found:best.size,
+      deals,...(origins.length&&failed===origins.length?{error:'Could not reach Ryanair'}:{}),...(!deals.length?{note:'No flights match. Try other dates, include_nearby, or a different origin.'}:{})};
   }
   throw new Error('Unknown tool '+name);
 }

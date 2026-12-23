@@ -10,7 +10,7 @@ Static HTML/CSS/vanilla JS, no build step, no npm dependencies. `server.js` (Nod
 - `js/common.js`: shared helpers and price sources; `js/<page>.js`: page code; `js/stays.js`: stay planner.
 - `css/style.css`: all styles, light + dark. `icons/`: PWA icons/manifest. `background-image/`: header photos (`js/hero.js`).
 - `server.js`: static files + `/flights/live`, `/flights/explore`, `/hotels/*`, `/geo/city`, `/serpapi/usage`. `stats.js`: visit counter (`visits/`, git-ignored).
-- `mcp/holi-mcp.js` + `js/assistant-tools.js`: MCP server. `streamlit_app.py`: Streamlit wrapper (Ryanair only).
+- `mcp/holi-mcp.js` + `js/assistant-tools.js`: MCP server. `streamlit_app.py`: Streamlit wrapper (no server: Ryanair + Kiwi.com flights, no hotel prices).
 - `tests/*.test.js`: unit tests; `tests/browser/run.py`: Playwright browser checks.
 
 ## Commands
@@ -20,6 +20,7 @@ Static HTML/CSS/vanilla JS, no build step, no npm dependencies. `server.js` (Nod
 
 ## Conventions
 - Live prices only: Travelpayouts is off (`TP_ENABLED = false` in `server.js`); never show cached fares.
+- Free sources first: `KIWI` in `js/common.js` (browser, no key; it must send no Referer or it returns nothing; it blocks headless Chrome, so live checks need a normal user agent). `/flights/live` tries keyless Google, then SerpApi, Scrape.do, HasData (`*.key` files). Explore only when Kiwi fails.
 - SerpApi free plan (250/month): Explore stops when fewer than 30 searches are left; hotel Book (`/hotels/go`) below 10; the public link gets 20 new searches an hour (`LINK_PER_HOUR`).
 - A new page: add it to the nav of every page, `PAGES` in `streamlit_app.py` and `tests/browser/run.py`, and `help.html`.
 - A new feature: update `help.html`, `README.md` and, if it changes pages or sources, `PRODUCT.md`.
