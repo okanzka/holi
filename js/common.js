@@ -27,6 +27,8 @@ const H = {
     document.addEventListener('click',e=>{ if(!host.contains(e.target)) set(false); });
     document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&host.classList.contains('open')){ set(false); btn.focus(); } });
   },
+  /* typed so far: the start of a word for Anywhere ("a", "her y", "every"), not of a place ("Amsterdam") — Enter picks the first suggestion */
+  wantsAnywhere(q){ q=String(q||'').replace(/^🌍\s*/,'').trim().toLowerCase(); return !q||['anywhere','her yer','heryer','everywhere','worldwide'].some(w=>w.startsWith(q)); },
   toast(msg){ let t=document.querySelector('.toast'); if(!t){ t=document.createElement('div'); t.className='toast'; document.body.appendChild(t); }
     t.textContent=msg; t.classList.add('show'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('show'),2600); },
   /* open each http(s) link in its own tab; returns how many the browser blocked
@@ -229,7 +231,7 @@ function attachAutocomplete(input){
     const q=input.value===input.dataset.label?'':input.value;
     items=AP.search(q,8);
     const anyItem={code:'ANY'};
-    if(anyOk && (!q || /^(a|an|any|her|ev|wo)/i.test(q.trim()))) items=[anyItem,...items];
+    if(anyOk && H.wantsAnywhere(q)) items=[anyItem,...items];
     if(!items.length){ ul.innerHTML=q?'<li class="none">No match — try a city, country or 3-letter code</li>':'<li class="none">Type a city, country, airport or code…</li>'; ul.classList.add('open'); H.fit(ul); return; }
     ul.innerHTML=items.map((a,i)=>a.code==='ANY'
       ? `<li data-i="${i}" class="any"><span class="cd">🌍</span><span><b>Anywhere</b><small>Every city with a direct flight, live prices</small></span></li>`
@@ -1356,7 +1358,7 @@ function placeBox(input,finder,o={}){
   let items=[], idx=-1, timer=null, ctl=null;
   const isAny=v=>o.anywhere&&/^(🌍\s*)?(anywhere|her ?yer)$/i.test(v.trim());
   function draw(q){
-    const list=(o.anywhere&&(!q||/^(a|an|any|her)/i.test(q.trim()))?[ANY]:[]).concat(items);
+    const list=(o.anywhere&&H.wantsAnywhere(q)?[ANY]:[]).concat(items);
     if(!list.length){ ul.innerHTML=`<li class="none">${q?'No match — try another spelling':'Type a city…'}</li>`; ul.classList.add('open'); H.fit(ul); return; }
     ul.innerHTML=list.map((p,i)=>p.any?`<li data-i="${i}" class="any"><span class="cd">🌍</span><span><b>Anywhere</b><small>${H.esc(o.anywhere)}</small></span></li>`
       :`<li data-i="${i}"><span class="cd">${H.flag(p.country)||'📍'}</span><span><b>${H.esc(p.name)}</b><small>${H.esc(countryName(p.country))}${p.kind?' · '+H.esc(p.kind):''}</small></span></li>`).join('');

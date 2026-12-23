@@ -15,7 +15,7 @@ function tripRow(it,a,b,ref,date){
   const legs=it.legs.map(l=>`<span class="tr-leg" title="${H.esc(l.agency)}">${H.esc(l.name)}</span>`).join('<i>›</i>');
   const via=it.legs.slice(0,-1).map(l=>l.to).filter(Boolean), day=TRANSIT.day(it.dep,a.tz);   // the station's day, not UTC's
   // a train on another day than the heading (after midnight) says so; a FlixTrain has its live price below, bahn.de does not sell it
-  const buy=TRANSIT.isFlix(it)?`<a class="btn primary sm" style="margin-top:6px" href="#flixtrain">FlixTrain price ↓</a>`
+  const buy=TRANSIT.isFlix(it)?`<button type="button" class="btn primary sm" style="margin-top:6px" data-flix>FlixTrain price ↓</button>`
     :`<a class="btn primary sm" style="margin-top:6px" target="_blank" rel="noopener" href="${H.esc(TRANSIT.bookUrl(it))}"${TRANSIT.isDB(it)?` data-db="${ref}"`:''}>Check price ↗</a>`;
   return `<div class="deal ride"><div><div class="t">${day!==date?`<small>${H.esc(H.short(H.parse(day)))}</small> `:''}${clock(it.dep,a.tz)} → ${clock(it.arr,b.tz||a.tz)}</div>
       <div class="hint">${hm(it.mins)} · ${it.transfers?it.transfers+' change'+(it.transfers>1?'s':''):'Direct'}${via.length?' at '+via.map(H.esc).join(', '):''}</div>
@@ -34,6 +34,8 @@ function renderTrips(dir,msg){
   if(!D.trips.length){ box.innerHTML='<div class="empty">No trains found. Try another time, or a bigger station nearby.</div>'; return; }
   const [fa,fb]=D.at||[a,b];                              // a town plans from its main station: name that one
   box.innerHTML=`<p class="hint">${H.esc(fa.name)} → ${H.esc(fb.name)}</p>`+D.trips.map((it,i)=>tripRow(it,a,b,dir+':'+i,date)).join('');
+  // a button, not a "#flixtrain" link: inside the Streamlit frame (srcdoc) that link opened the Streamlit app in the page
+  box.querySelectorAll('[data-flix]').forEach(b=>b.onclick=()=>$('#flixtrain').scrollIntoView({behavior:'smooth',block:'start'}));
 }
 async function loadTrips(dir,more){
   const s=S(), back=dir==='back', [a,b]=back?[s.to,s.from]:[s.from,s.to], date=back?s.backDate:s.date, time=back?s.backTime:s.time;
@@ -43,21 +45,26 @@ async function loadTrips(dir,more){
     if(st[dir].key!==key) return;
     const seen=new Set(st[dir].trips.map(t=>t.dep+t.arr));
     st[dir].trips.push(...r.trips.filter(t=>!seen.has(t.dep+t.arr))); st[dir].next=r.next; if(r.from&&r.to) st[dir].at=[r.from,r.to]; renderTrips(dir); }
-  catch(e){ if(st[dir].key===key) renderTrips(dir,'<div class="empty">Could not load trains. Check your internet connection and try again.</div>'); }
+  catch(e){ if(st[dir].key!==key) return;
+    if(more){ H.toast('Could not load later trains. Try again.'); return; }   // the trains already shown stay
+    renderTrips(dir,'<div class="empty">Could not load trains. Check your internet connection and try again.</div>'); }
 }
 /* only FlixBus rides that are trains all the way */
 const trains=l=>l.filter(x=>x.modes.length&&x.modes.every(m=>m==='train'));
 /* the FlixBus town of a station: the one nearest it ("Frankfurt (Oder)" is not FlixBus's first "Frankfurt") */
 const flixTown=async p=>FLIX.nearest(await FLIX.cities(town(p.name)),p);
 /* FlixTrain: FlixBus's own trains, with live prices, where both towns have them (both ways on a round trip) */
+let flixRun=0;   // a slower answer for the last search must not replace this one
 async function loadFlixTrain(){
-  const s=S(), box=$('#flixtrain'), rt=s.trip==='rt', cur=H.trip().currency;
+  const s=S(), box=$('#flixtrain'), rt=s.trip==='rt', cur=H.trip().currency, run=++flixRun, old=()=>run!==flixRun;
   box.innerHTML='<div class="loading">Checking FlixTrain…</div>';
   try{
     const [a,b]=(await Promise.all([flixTown(s.from),flixTown(s.to)])).map(c=>c?[c]:[]);
+    if(old()) return;
     if(!a[0]||!b[0]||a[0].id===b[0].id){ box.innerHTML='<div class="empty">No FlixTrain for these towns.</div>'; return; }
     const [out,back]=await Promise.all([FLIX.search({from:a[0].id,to:b[0].id,date:s.date,adults:1,currency:cur}).then(trains),
       rt?FLIX.search({from:b[0].id,to:a[0].id,date:s.backDate,adults:1,currency:cur}).then(trains):Promise.resolve([])]);
+    if(old()) return;
     const row=x=>`<div class="deal ride"><div><div class="t">🚆 ${H.time(x.dep)} → ${H.time(x.arr)}</div>
         <div class="hint">${hm(x.mins)} · ${x.transfers?x.transfers+' change'+(x.transfers>1?'s':''):'Direct'}<br>${H.esc(x.fromSt)} → ${H.esc(x.toSt)}</div></div>
       <div class="amt">${money(x.price,x.cur)}<small>per person</small><a class="btn primary sm" style="margin-top:6px" target="_blank" rel="noopener" href="${H.esc(x.url)}">Book ↗</a>
@@ -66,7 +73,7 @@ async function loadFlixTrain(){
       :`<div class="empty">No FlixTrain that day. <a href="bus.html?from=${encodeURIComponent(x)}&to=${encodeURIComponent(y)}&date=${date}">See buses ↗</a></div>`);
     if(!out.length&&!back.length&&!rt){ box.innerHTML=`<div class="empty">No FlixTrain between ${H.esc(a[0].name)} and ${H.esc(b[0].name)} that day. <a href="bus.html?from=${encodeURIComponent(a[0].name)}&to=${encodeURIComponent(b[0].name)}&date=${s.date}">See buses ↗</a></div>`; return; }
     box.innerHTML=part(out,`${H.esc(a[0].name)} → ${H.esc(b[0].name)}`,s.date,a[0].name,b[0].name)+(rt?part(back,`${H.esc(b[0].name)} → ${H.esc(a[0].name)}`,s.backDate,b[0].name,a[0].name):'');
-  }catch(e){ box.innerHTML='<div class="empty">Could not load FlixTrain prices.</div>'; }
+  }catch(e){ if(!old()) box.innerHTML='<div class="empty">Could not load FlixTrain prices.</div>'; }
 }
 /* anywhere: places FlixTrain goes from this town, with the live price of the cheapest train that day (as on the bus page);
    FlixBus's "usual lowest" was not a price for the date: Hamburg €8.38 "usual", €12.88 the cheapest train that day */
