@@ -96,6 +96,7 @@ async function runTool(name,input){
     if(fromAny&&to==='ANY') throw new Error('from and to cannot both be ANY');
     const origins=fromAny?await RYANAIR.sourcesTo(to,clampDate(input.depart_from),clampDate(input.return_to||input.depart_to||input.depart_from),T.currency):fromCountry?AP.inCountry(from.slice(2),25).map(a=>a.code):[from,...(input.include_nearby?AP.near(from,250,5).map(a=>a.code):[])];
     const toAirport=(to!=='ANY'&&!H.isCountry(to))?to:null, toCC=H.isCountry(to)?to.slice(2):null;
+    if(toAirport) origins.splice(0,origins.length,...origins.filter(c=>c!==toAirport));   // Spain → Palma: Palma is not a departure
     const rt=!!input.return_from;
     const p={outFrom:clampDate(input.depart_from),outTo:clampDate(input.depart_to||input.depart_from)};
     if(rt){ p.inFrom=clampDate(input.return_from); p.inTo=clampDate(input.return_to||input.return_from); }
@@ -111,7 +112,7 @@ async function runTool(name,input){
         :TP.oneWays({...q,outFrom:p.outFrom,outTo:p.outTo,currency:T.currency}))); });
     }
     const best=new Map();
-    got.forEach(d=>{ const a=AP.byCode(d.dest); d.cc=a?a.cc:''; if(toCC&&d.cc!==toCC) return; if(!fromAny&&origins.includes(d.dest)) return;
+    got.forEach(d=>{ const a=AP.byCode(d.dest); d.cc=a?a.cc:''; if(toCC&&d.cc!==toCC) return; if(!fromAny&&!toAirport&&origins.includes(d.dest)) return;
       const k=(fromCountry||fromAny)?d.origin+'>'+d.dest:d.dest, c=best.get(k); if(!c||d.pp<c.pp) best.set(k,d); });
     const deals=[...best.values()].sort((a,b)=>a.pp-b.pp).slice(0,input.max_results||25).map(d=>({
       from:d.origin,to:d.dest,city:d.destCity,country:d.country,

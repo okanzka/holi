@@ -57,8 +57,10 @@ const H = {
     const v=(input.value||'').trim();
     if(input.dataset.code && input.value===input.dataset.label) return input.dataset.code;
     if(/anywhere|her ?yer|🌍/i.test(v)) return 'ANY';
+    const hit=AP.search(v,1,false)[0];
+    if(hit&&AP.norm(hit.city||hit.name||'')===AP.norm(v)) return hit.code;   // "Kos" is the Greek island (KGS), not the airport code KOS in Cambodia
     const m=v.match(/^([A-Za-z]{3})\b/); if(m && AP.byCode(m[1].toUpperCase())) return m[1].toUpperCase();
-    const hit=AP.search(v,1,false)[0]; return hit?hit.code:'';
+    return hit?hit.code:'';
   },
   cityOf(code){ if(code==='ANY') return 'Anywhere'; const a=AP.byCode(code); return a?(a.isCountry?a.country:a.city||a.name):code; },
   hotelCity(code){ return code==='ANY'?'':H.cityOf(code); },
@@ -306,17 +308,19 @@ const RYANAIR = {
       pp:f.outbound.price.value,cur:f.outbound.price.currencyCode,outFlight:f.outbound.flightNumber}));
   },
   /* {YYYY-MM-DD: {price,cur,dep}} for each day in the given months */
-  _pd:new Map(),   // cache: one request per route+month+currency per page load
+  _pd:new Map(),   // cache: one request per route+month+currency, kept 10 minutes (a tab or the MCP server lives for hours)
+  PD_MS:10*60e3,
   async perDay(from,to,months,currency,signal){
     NET.check(signal);
     const out={};
     await Promise.all(months.map(async m=>{
       const k=`${from}-${to}-${m.slice(0,7)}-${currency}`;
-      if(!this._pd.has(k)) this._pd.set(k,(async()=>{ const r={};
+      const hit=this._pd.get(k);
+      if(!hit||Date.now()-hit.t>this.PD_MS) this._pd.set(k,{t:Date.now(),p:(async()=>{ const r={};
         try{ const d=await this.get(`/oneWayFares/${from}/${to}/cheapestPerDay`,{outboundMonthOfDate:m.slice(0,7)+'-01',currency});
           (d.outbound&&d.outbound.fares||[]).forEach(f=>{ if(f.price&&!f.unavailable&&!f.soldOut) r[f.day]={price:f.price.value,cur:f.price.currencyCode,dep:f.departureDate,arr:f.arrivalDate}; });
-        }catch(e){ this._pd.delete(k); r[NET.FAILED]=true; } return r; })());
-      Object.assign(out,await this._pd.get(k));
+        }catch(e){ this._pd.delete(k); r[NET.FAILED]=true; } return r; })()});
+      Object.assign(out,await this._pd.get(k).p);
     }));
     NET.check(signal);
     return out;

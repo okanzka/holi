@@ -45,11 +45,11 @@ async function loadAnywhere(){
   try{
   const fromCountry=H.isCountry(T.from), fromAny=T.from==='ANY';
   // From = Anywhere: every city with a direct flight to the destination becomes an origin
-  const origins=fromAny ? await RYANAIR.sourcesTo(T.to,r.outFrom,r.inTo||r.outTo,T.currency,signal)
-    : fromCountry ? AP.inCountry(T.from.slice(2),25).map(a=>a.code)
-    : [T.from,...(T.nearby?AP.near(T.from,250,5).map(a=>a.code):[])];
-  if(any.key!==key) return;
   const toAirport=(T.to!=='ANY'&&!H.isCountry(T.to))?T.to:null;   // a single destination airport
+  const origins=(fromAny ? await RYANAIR.sourcesTo(T.to,r.outFrom,r.inTo||r.outTo,T.currency,signal)
+    : fromCountry ? AP.inCountry(T.from.slice(2),25).map(a=>a.code)
+    : [T.from,...(T.nearby?AP.near(T.from,250,5).map(a=>a.code):[])]).filter(c=>c!==toAirport);   // Spain → Palma: Palma is not a departure
+  if(any.key!==key) return;
   const toCC=H.isCountry(T.to)?T.to.slice(2):null;
   // ask Ryanair a few airports at a time
   const res=[]; const queue=[...origins];
@@ -59,7 +59,8 @@ async function loadAnywhere(){
       : RYANAIR.oneWays({from:o,to:toAirport,outFrom:r.outFrom,outTo:r.outTo,currency:T.currency,signal}))}); }
     catch(e){ res.push({ok:false}); } } }));
   // every airline, live: Google Flights Explore for your exact dates (local server only; one search per airport, so not from a whole country)
-  if(!fromAny&&!fromCountry&&await EXPLORE.available()){
+  const gNights=T.tripType==='rt'?H.diff(H.parse(T.start),H.parse(T.end)):0;   // Google prices your exact dates: too short for the shortest stay, skip it
+  if(!fromAny&&!fromCountry&&!(T.minNights&&gNights<T.minNights)&&await EXPLORE.available()){
     const rt=T.tripType==='rt';
     await pool(EXPLORE.origins(T.from,T.nearby),2,async o=>{ res.push({ok:true,g:true,v:await EXPLORE.deals({from:o,dep:T.start,ret:rt?T.end:null,
       currency:T.currency,cabin:T.cabin,direct:!!T.direct,signal})}); },signal);
@@ -80,7 +81,7 @@ async function loadAnywhere(){
   res.forEach(x=>{ if(!x.ok){ failed++; return; }
     x.v.forEach(d=>{ const a=AP.byCode(d.dest); d.cc=a?a.cc:'';
       if(toCC && d.cc!==toCC) return;
-      if(!fromAny && origins.includes(d.dest)) return;   // skip domestic hops inside the origin set
+      if(!fromAny && !toAirport && origins.includes(d.dest)) return;   // skip domestic hops inside the origin set (unless that airport was asked for)
       H.keepBest(best,(fromCountry||fromAny)?d.origin+'>'+d.dest:d.dest,d); }); });
   const s=H.parse(T.start), e=H.parse(T.end);
   const prep=d=>{
@@ -107,7 +108,7 @@ const bud={stays:new Map(),key:'',asked:0,timer:0};   // stays: "city|ci|co" -> 
 const budgetOn=()=>+T.budget>0;
 function stayDates(d){ const ci=String(d.outArr||d.outDep).slice(0,10);
   return {ci,co:d.ret||H.fmt(H.add(H.parse(ci),BUDGET.nights(d,T)))}; }
-const stayKey=d=>{ const s=stayDates(d); return d.destCity+'|'+s.ci+'|'+s.co; };
+const stayKey=d=>{ const s=stayDates(d); return [d.destCity,s.ci,s.co,d.cur||T.currency,Math.min(2,T.adults||1)].join('|'); };   // a EUR night is no TRY night
 function priced(d){
   const live=bud.stays.get(stayKey(d)), est=BUDGET.estimate((AP.byCode(d.dest)||{}).cc,d.cur);
   d.stay=live&&live.night?{night:live.night,src:'live'}:est?{night:est,src:'est'}:null;
@@ -129,7 +130,7 @@ async function fillStays(list){
   const go=[...todo].slice(0,Math.max(0,10-bud.asked)); if(!go.length) return;
   bud.asked+=go.length; go.forEach(([k])=>bud.stays.set(k,{loading:true}));
   await pool(go,3,async([k,d])=>{ let night=null; const s=stayDates(d);
-    try{ const r=await NET.json('/hotels/free?'+new URLSearchParams({q:d.destCity,ci:s.ci,co:s.co,adults:Math.min(2,T.adults||1),currency:d.cur||T.currency,limit:6}),{},40000);
+    try{ const r=await NET.json('/hotels/free?'+new URLSearchParams({q:d.destCity,ci:s.ci,co:s.co,adults:Math.min(2,T.adults||1),currency:d.cur||T.currency,limit:6,kind:'hotel'}),{},40000);   // a room, not a hostel bed
       if(r.ok&&r.data&&r.data.ok) night=BUDGET.cheapNight(r.data.properties); }catch(e){}
     bud.stays.set(k,{night});                        // no live price: the estimate stays
     clearTimeout(bud.timer); bud.timer=setTimeout(()=>{ if(H.isDealMode(T)&&!any.loading&&!any.error) renderAnywhere(); },200); });
@@ -137,6 +138,7 @@ async function fillStays(list){
 
 function renderAnywhere(){
   const fromCountry=H.isCountry(T.from), fromAny=T.from==='ANY';
+  any.deals.forEach(d=>{ d.total=d.pp*pax(); if(d.alt) d.alt.total=d.alt.pp*pax(); });   // travellers may have changed since the search
   $('#anyFrom').textContent=fromAny?`anywhere to ${H.cityOf(T.to)}`:H.cityOf(T.from)+(T.nearby&&!fromCountry?' & nearby':'')+(T.to!=='ANY'?' to '+H.cityOf(T.to):'');
   $('#dealsTitle').textContent=fromAny?'Every departure city':'Every destination';
   const r=range();
@@ -149,7 +151,7 @@ function renderAnywhere(){
   const visaOk=shown().filter(d=>VISA.pass(d.pCode));
   renderAlChips(any.deals.flatMap(d=>[d,d.alt]).filter(d=>d&&VISA.pass(d.pCode)));   // every airline stays in the menu, also the hidden ones
   const cand=visaOk.filter(alOk), all=cand.filter(fits), over=cand.length-all.length;
-  const hidden=any.deals.length-visaOk.length;   // the airline chips are a separate filter
+  const hidden=shown().length-visaOk.length;   // only what the visa filter hides: "Hide Ryanair" and the airline chips are separate
   const origNames=fromAny?H.count(any.origins.length,'city','cities'):fromCountry?`${H.count(any.origins.length,'airport')} in ${H.cityOf(T.from)}`:any.origins.join(', ');
   $('#anySub').textContent = all.length
     ? `${all.length} option${all.length>1?'s':''}${hidden?` (${hidden} hidden by the visa filter)`:''} found from ${origNames}${T.to!=='ANY'?' to '+H.cityOf(T.to):''}, leaving ${H.short(H.parse(r.outFrom))}–${H.short(H.parse(r.outTo))}${T.tripType==='rt'?`, returning ${H.short(H.parse(r.inFrom))}–${H.short(H.parse(r.inTo))}`:''}. Prices per person.`
@@ -233,7 +235,8 @@ function renderAlChips(list){
     if(!c) any.alSel=new Set(); else { any.alSel=any.alSel||new Set(); any.alSel.has(c)?any.alSel.delete(c):any.alSel.add(c); }
     renderAnywhere(); });
 }
-const dealBook=d=>d.src==='tp'||d.src==='google'?(d.link||FLIGHT_SITES[0].url({from:d.origin,to:d.dest,dep:d.dep,ret:d.ret,adults:T.adults,children:T.children,cabin:T.cabin}))
+const dealBook=d=>d.src==='google'?FLIGHT_SITES[0].url({from:d.origin,to:d.dest,dep:d.dep,ret:d.ret,adults:T.adults,children:T.children,cabin:T.cabin})   // Google's own link is for 1 adult
+  :d.src==='tp'?(d.link||FLIGHT_SITES[0].url({from:d.origin,to:d.dest,dep:d.dep,ret:d.ret,adults:T.adults,children:T.children,cabin:T.cabin}))
   :RYANAIR.bookUrl({from:d.origin,to:d.dest,dep:d.dep,ret:d.ret,adults:T.adults,children:T.children});
 const dealShare=d=>SHARE.btn(SHARE.flight({from:d.origin,to:d.dest,dep:d.dep,ret:d.ret,pp:d.pp,cur:d.cur,url:dealBook(d)}));
 const stopTag=d=>{ const n=Math.max(d.stops||0,d.rstops||0);
@@ -336,7 +339,7 @@ function renderRoute(){
   // picks
   const priced=C.filter(c=>c.best).sort((a,b)=>a.best.p-b.best.p), est=C.filter(c=>!c.best).sort((a,b)=>a.score-b.score);
   const picks=priced.slice(0,3);
-  for(const c of est){ if(picks.length>=3) break; if(picks.filter(p=>!p.best).some(p=>p.ds===c.ds||p.rs===c.rs)) continue; picks.push(c); }
+  for(const c of est){ if(picks.length>=3) break; if(picks.filter(p=>!p.best).some(p=>p.ds===c.ds||(c.rs&&p.rs===c.rs))) continue; picks.push(c); }   // one way has no return day to compare
   $('#picksSub').textContent = live.loading ? 'Checking live prices…'
     : priced.length ? `${C.length} date combinations checked. ${hasLive?'These are real fares from the airlines':'Ranked by the fares you saved'}${picks.length>priced.length?', topped up with estimates':''}.`
     : `${C.length} date combinations checked. No fares found for these dates, so these are estimates. Open the sites and save what you find.`;
@@ -747,10 +750,10 @@ function ensureMonths(a,b,dates){
   const k=legKey(a,b); cal.data[k]=cal.data[k]||{};
   const months=[...new Set(dates.map(d=>d.slice(0,7)))].filter(m=>!cal.loaded.has(k+m)&&!cal.pending.has(k+m)&&!cal.failed.has(k+m));
   if(!months.length) return;
-  months.forEach(m=>cal.pending.add(k+m));
-  FARES.perDay(a,b,months.map(m=>m+'-01'),T.currency,!!T.direct).then(res=>{
-    const failed=!!res[NET.FAILED];   // timed out: show "try again", not "no flight"
-    Object.assign(cal.data[k],res); months.forEach(m=>{ cal.pending.delete(k+m); (failed?cal.failed:cal.loaded).add(k+m); }); renderCal(); });
+  months.forEach(m=>{ cal.pending.add(k+m);   // one month per call: a month that fails must not hide behind one that loaded
+    FARES.perDay(a,b,[m+'-01'],T.currency,!!T.direct).then(res=>{
+      const failed=!!res[NET.FAILED];   // timed out: show "try again", not "no flight"
+      Object.assign(cal.data[k],res); cal.pending.delete(k+m); (failed?cal.failed:cal.loaded).add(k+m); renderCal(); }); });
 }
 function dayInfo(a,b,ds){
   const k=legKey(a,b), m=ds.slice(0,7);
@@ -889,7 +892,9 @@ function stopOthers(keep){
   if(keep!=='legs'&&mine.loading){ NET.cancel('legs'); mine.key=''; mine.loading=false; }
 }
 /* forget the last searches, so the next render asks again (cached answers still make it quick) */
-function searchAgain(){ any.key=''; live.key=''; mc.key=''; meet.key=''; mine.key=''; cal.failed.clear(); }
+/* Search: everything is asked again (Ryanair per-day fares younger than 10 minutes still come from memory, so it stays quick) */
+let searchedAt=Date.now();
+function searchAgain(){ any.key=''; live.key=''; mc.key=''; meet.key=''; mine.key=''; cal.data={}; cal.loaded=new Set(); cal.failed.clear(); searchedAt=Date.now(); }
 const quiet=e=>{ if(!/cancelled/.test(e&&e.message)) console.warn(e); };   // a superseded search is not an error
 function render(){
   T=H.trip(); flex=T.flex; tripType=T.tripType;
@@ -925,6 +930,9 @@ function render(){
 }
 
 document.addEventListener('DOMContentLoaded',()=>{
+  // a tab left open (phone, home-screen app) showed old fares as live: back after 10 minutes, the prices are asked again
+  const again=()=>{ if(document.visibilityState==='hidden'||Date.now()-searchedAt<=10*60e3) return; searchAgain(); render(); };
+  document.addEventListener('visibilitychange',again); window.addEventListener('pageshow',e=>{ if(e.persisted) again(); });
   const qp=new URLSearchParams(location.search), patch={};
   Object.assign(patch,H.fixDates(H.urlPatch(qp),H.trip()));
   if(patch.to) patch.city=H.hotelCity(patch.to);
