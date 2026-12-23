@@ -1074,23 +1074,25 @@ const MEET = {
     return [...best.values()].sort(MEET.order);
   },
   order:(p,q)=>p.gap-q.gap||p.total-q.total,
-  /* o: {a, b (home airports), to (airport or 'ANY'), start, end, flex, currency, noRy, max (Anywhere: cities to check), signal} */
+  /* o: {a, b (home airports), to (airport, a country 'C:ES' or 'ANY'), start, end, flex, currency, noRy, max (Anywhere or a country: cities to check), signal} */
   async search(o,progress=()=>{}){
     const t=new Date(); t.setHours(0,0,0,0); const today=H.fmt(t), f=Math.max(0,o.flex|0);
     let first=H.fmt(H.add(H.parse(o.start),-f)); if(first<today) first=today;
     const outTo=H.fmt(H.add(H.parse(o.start),f)), latest=H.fmt(H.add(H.parse(o.end),f));
     let dests;
-    if(o.to&&o.to!=='ANY') dests=[{code:o.to}];
+    const toCC=H.isCountry(o.to)?o.to.slice(2):null, inC=toCC?` in ${H.cityOf(o.to)}`:'';   // a country: its cities, found like Anywhere
+    if(o.to&&o.to!=='ANY'&&!toCC) dests=[{code:o.to}];
     else {
-      progress(`Finding cities with direct flights from both ${o.a} and ${o.b}…`);
+      progress(`Finding cities${inC} with direct flights from both ${o.a} and ${o.b}…`);
       const [la,lb]=await Promise.all([o.a,o.b].map(c=>MLEGS.oneWays({from:c,outFrom:first,outTo,currency:o.currency,signal:o.signal,noRy:o.noRy},true).catch(()=>[])));
       NET.check(o.signal);
       const cheapA=new Map(); la.forEach(x=>{ const c=cheapA.get(x.dest); if(!c||x.pp<c.pp) cheapA.set(x.dest,x); });
       const both=new Map();
       lb.forEach(x=>{ const a=cheapA.get(x.dest); if(!a||x.dest===o.a||x.dest===o.b) return;
+        if(toCC&&(AP.byCode(x.dest)||{}).cc!==toCC) return;
         const s=a.pp+x.pp, c=both.get(x.dest); if(!c||s<c.s) both.set(x.dest,{code:x.dest,s}); });
       dests=[...both.values()].sort((p,q)=>p.s-q.s).slice(0,o.max||10);
-      if(!dests.length) return {results:[],checked:0,note:`No city has direct flights from both ${o.a} and ${o.b} on these dates.`};
+      if(!dests.length) return {results:[],checked:0,note:`No city${inC} has direct flights from both ${o.a} and ${o.b} on these dates.`};
     }
     const months=[]; for(let d=new Date(H.parse(first).getFullYear(),H.parse(first).getMonth(),1);d<=H.parse(latest);d=new Date(d.getFullYear(),d.getMonth()+1,1)) months.push(H.fmt(d));
     let n=0;

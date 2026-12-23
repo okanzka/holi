@@ -10,7 +10,7 @@ A personal trip planner with a holiday look. Pick a week, say how flexible you a
   - **Fare calendar** (Pegasus-style): the lowest fare per day around your chosen date, in a week or month view, plus a date grid of departure/return pairs.
   - **Multi-city** (home → A → B → home), **? → last stop → home** and **? → last stop → B** routes, built from direct flights.
   - **🗺️ Build a route**: your own stops in order (or any order), each a city, a country or Anywhere, with its own nights.
-  - **👥 Meet up**: two people from two cities find a place both reach by direct flight, with what each city pays.
+  - **👥 Meet up**: two people from two cities find a place both reach by direct flight (in a city, a country or anywhere), with what each city pays.
   - **✈️ My flights**: the direct flights you choose, in order; gaps are covered by train or bus.
   - **Visa filter** for Turkish passport holders (visa-free, Schengen visa, e-visa, on arrival…), list as of Dec 2026.
   - **Weather** on your dates (forecast, or the typical weather of the last 3 years) and 🌊 sea temperature for beach places.

@@ -711,7 +711,7 @@ function meetFiltered(){
 function renderMeet(){
   const p=meetParams(), aN=H.cityOf(p.a), bN=p.b?H.cityOf(p.b):'your friend', anyD=!p.to||p.to==='ANY';
   $('#meetTitle').textContent=`${aN} + ${p.b?bN:'?'} → ${anyD?'?':H.cityOf(p.to)}`;
-  $('#meetSub').innerHTML=`From <b>${H.esc(aN)}</b> and <b>${H.esc(bN)}</b>, you meet ${anyD?'in the cheapest cities you can both reach with a direct flight':`in <b>${H.esc(H.cityOf(p.to))}</b>`} around ${H.short(H.parse(p.start))} and each flies home around ${H.short(H.parse(p.end))}. Same days first${p.flex?`, then up to ${p.flex} day${p.flex>1?'s':''} apart`:''}. Prices per person.`;
+  $('#meetSub').innerHTML=`From <b>${H.esc(aN)}</b> and <b>${H.esc(bN)}</b>, you meet ${anyD?'in the cheapest cities you can both reach with a direct flight':H.isCountry(p.to)?`in the cheapest cities of <b>${H.esc(H.cityOf(p.to))}</b> you can both reach with a direct flight`:`in <b>${H.esc(H.cityOf(p.to))}</b>`} around ${H.short(H.parse(p.start))} and each flies home around ${H.short(H.parse(p.end))}. Same days first${p.flex?`, then up to ${p.flex} day${p.flex>1?'s':''} apart`:''}. Prices per person.`;
   const box=(cls,txt)=>{ $('#meetPicks').innerHTML=`<div class="${cls}" style="grid-column:1/-1">${H.esc(txt)}</div>`; $('#meetList').innerHTML=''; };
   if(meet.loading) return box('loading',meet.msg);
   if(meet.err) return box('empty',meet.err);
@@ -1030,7 +1030,6 @@ document.addEventListener('DOMContentLoaded',()=>{
       if(!mf||mf==='ANY'||H.isCountry(mf)){ H.toast("Pick your friend's home airport (e.g. Berlin)"); $('#meetFrom').focus(); return; }
       if(mf===from){ H.toast('Your friend flies from a different city than you'); $('#meetFrom').focus(); return; }
       if(to&&(to===from||to===mf)){ H.toast('Meet somewhere other than your two home cities'); f.to.focus(); return; }
-      if(to&&H.isCountry(to)){ H.toast('Meet in a city, or choose 🌍 Anywhere'); f.to.focus(); return; }
       meetPatch={meetFrom:mf};
     }
     if(tripType==='mc'&&H.isCountry(from)){ H.toast('Multi-city needs a home airport (e.g. NUE), not a whole country'); f.from.focus(); return; }
