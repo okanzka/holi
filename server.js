@@ -42,6 +42,9 @@ function send(res, status, body, type, origin){
   res.writeHead(status, h); res.end(body); }
 
 /* the request handlers return {status, body} so mcp/holi-mcp.js can reuse them without HTTP */
+/* every cache keeps at most 500 answers, dropping the oldest: new keys cost nothing to ask for, so they must not fill the memory */
+const CACHE_MAX = 500;
+function remember(m, k, v){ m.delete(k); m.set(k, v); while (m.size > CACHE_MAX) m.delete(m.keys().next().value); }
 const out = (status, obj) => ({ status, body: typeof obj === 'string' ? obj : JSON.stringify(obj) });
 
 /* Travelpayouts fares are other people's searches, often days old: a "deal" can be long sold out
@@ -59,7 +62,7 @@ async function tpGet(apiPath, search){                                    // api
   try {
     const r = await fetch(target, { headers: { 'X-Access-Token': tk, 'Accept-Encoding': 'gzip' }, signal: AbortSignal.timeout(15000) });
     const body = await r.text();
-    if (r.ok) cache.set(target, { t: Date.now(), status: r.status, body });
+    if (r.ok) remember(cache, target, { t: Date.now(), status: r.status, body });
     return out(r.status, body);
   } catch (e) {
     return out(502, { error: 'Travelpayouts unreachable: ' + e.message });
@@ -85,6 +88,7 @@ async function hotelSearch(q){                                           // q: U
     const r = await fetch('https://serpapi.com/search.json?' + p, { signal: AbortSignal.timeout(25000) });
     const j = await r.json();
     if (!r.ok || j.error) return out(r.ok ? 502 : r.status, { error: j.error || ('SerpApi ' + r.status) });
+    spent();
     // pass on only what the page needs (and never the key): a small photo for the card, big ones and details for the place window
     const props = (j.properties || []).map(h => { const img = h.images || [], night = h.rate_per_night && h.rate_per_night.extracted_lowest;
       const prices = (h.prices || []).map(x => ({ source: x.source, night: x.rate_per_night && x.rate_per_night.extracted_lowest }))
@@ -102,7 +106,7 @@ async function hotelSearch(q){                                           // q: U
         nearby: (h.nearby_places || []).filter(n => n && n.name).slice(0, 3)
           .map(n => { const t = (n.transportations || [])[0]; return { name: n.name, how: t ? [t.type, t.duration].filter(Boolean).join(' ') : '' }; }) }; });
     const body = JSON.stringify({ ok: true, at: Date.now(), properties: props });   // at: when the prices were asked
-    hotelCache.set(ck, { t: Date.now(), body });
+    remember(hotelCache, ck, { t: Date.now(), body });
     return out(200, body);
   } catch (e) { return out(502, { error: 'SerpApi unreachable: ' + e.message }); }
 }
@@ -129,7 +133,7 @@ const TA_PLACE = { lisbon:189158, porto:189180, faro:189116, madrid:187514, barc
 const plain = s => String(s).toLowerCase().replace(/ı/g, 'i').normalize('NFD').replace(/[^a-z]/g, '');
 /* -> { key, checked }: checked = from the table above; a Wikidata match is checked against the hotel list later */
 async function tripadvisorPlace(city){
-  const k = plain(city);
+  const k = plain(city) || 'raw:' + city.toLowerCase();                  // Москва and Αθήνα have no a–z letters: never one shared key
   if (TA_PLACE[k]) return { key: 'g' + TA_PLACE[k], checked: true };
   if (freePlace.has(k)) return freePlace.get(k);
   const wd = 'https://www.wikidata.org/w/api.php?';
@@ -144,7 +148,7 @@ async function tripadvisorPlace(city){
       if (m) { key = { key: 'g' + m[1], checked: false }; break; }
     }
   }
-  freePlace.set(k, key);
+  remember(freePlace, k, key);
   return key;
 }
 /* the centre of a city (OpenStreetMap Nominatim), for the stay map; cached, since Nominatim asks for few requests */
@@ -156,7 +160,7 @@ async function cityGeo(q){
     try {
       const r = await getJson('https://nominatim.openstreetmap.org/search?' + new URLSearchParams({ q: city, format: 'json', limit: '1' }), 10000);
       const g = Array.isArray(r) && r[0], lat = g ? +g.lat : NaN, lon = g ? +g.lon : NaN;
-      geoCache.set(k, Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : { lat: null, lon: null });
+      remember(geoCache, k, Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : { lat: null, lon: null });
     } catch (e) { return out(502, { error: 'City lookup failed' }); }       // not cached: try again next time
   }
   return out(200, { ok: true, ...geoCache.get(k) });
@@ -184,7 +188,7 @@ async function hotelFree(q){                                             // q: U
     const all = l.result.list || [], isHostel = h => /hostel/i.test(h.accommodation_type || '');
     const picked = (hotelsOnly ? all.filter(h => !isHostel(h)) : [...all.filter(isHostel).slice(0, 8), ...all.filter(h => !isHostel(h))]).slice(0, limit);
     const nights = Math.round((Date.parse(co) - Date.parse(ci)) / 864e5);
-    const props = [];
+    const props = []; let failed = 0;
     for (let i = 0; i < picked.length; i += 9) props.push(...await Promise.all(picked.slice(i, i + 9).map(async h => {
       let best = null; const rates = [];
       try {
@@ -194,7 +198,7 @@ async function hotelFree(q){                                             // q: U
         // the price shown is the cheapest on a site Book can open (Prestigia, ZenHotels... have no search link): else the cheapest
         const low = l => l.reduce((a, x) => !a || x.n < a.n ? x : a, null);
         best = low(all.filter(x => BOOKABLE.test(String(x.name || '')))) || low(all);
-      } catch (e) {}                                                      // no rate: the place is still listed, without a price
+      } catch (e) { failed++; }                                           // no rate: the place is still listed, without a price
       const rs = h.review_summary || {};
       return { name: h.name, type: h.accommodation_type || 'Hotel', link: h.url || null, description: '',
         night: best ? Math.round(best.n) : null, total: best ? Math.round(best.n * nights) : null,
@@ -203,7 +207,7 @@ async function hotelFree(q){                                             // q: U
         prices: rates.filter(x => x.source).sort((a, b) => a.night - b.night).slice(0, 4) };
     })));
     const body = JSON.stringify({ ok: true, at: Date.now(), properties: props });   // at: when the prices were asked
-    freeCache.set(ck, { t: Date.now(), body });
+    if (failed * 2 <= picked.length) remember(freeCache, ck, { t: Date.now(), body });   // most lookups failed (a timeout, a rate limit): ask again next time
     return out(200, body);
   } catch (e) { return out(502, { error: 'Free hotel search unreachable: ' + e.message }); }
 }
@@ -295,6 +299,7 @@ async function flightLive(q){                                            // q: U
     const r = await fetch('https://serpapi.com/search.json?' + p, { signal: AbortSignal.timeout(30000) });
     const j = await r.json();
     if (!r.ok || j.error) return out(r.ok ? 502 : r.status, { error: j.error || ('SerpApi ' + r.status) });
+    spent();
     const flights = [...(j.best_flights || []), ...(j.other_flights || [])].filter(f => f.price).map(f => ({
       price: f.price, duration: f.total_duration || null, stops: Math.max(0, (f.flights || []).length - 1),
       airlines: [...new Set((f.flights || []).map(l => l.airline).filter(Boolean))],
@@ -305,7 +310,7 @@ async function flightLive(q){                                            // q: U
     const pi = j.price_insights || {};
     const body = JSON.stringify({ ok: true, flights, roundTrip: !!ret, link: j.search_metadata && j.search_metadata.google_flights_url || null,
       level: pi.price_level || null, typical: pi.typical_price_range || null, at: Date.now() });
-    flightCache.set(ck, { t: Date.now(), body });
+    remember(flightCache, ck, { t: Date.now(), body });
     return out(200, body);
   } catch (e) { return out(502, { error: 'SerpApi unreachable: ' + e.message }); }
 }
@@ -315,6 +320,7 @@ async function flightLive(q){                                            // q: U
 const exploreCache = new Map();
 const EXPLORE_RESERVE = 30;                                               // searches kept back each month for hotels and the "Live price" button
 let usageCache = null;
+function spent(){ if (usageCache && usageCache.left != null) usageCache.left--; }   // after every SerpApi search: the reserves must see it
 async function serpLeft(){                                                // searches left this month, asked at most every 5 minutes
   if (usageCache && Date.now() - usageCache.t < 5 * 60 * 1000) return usageCache.left;
   let left = null;
@@ -346,7 +352,7 @@ async function flightExplore(q){                                          // q: 
     const r = await fetch('https://serpapi.com/search.json?' + p, { signal: AbortSignal.timeout(30000) });
     const j = await r.json();
     if (!r.ok || j.error) return out(r.ok ? 502 : r.status, { error: j.error || ('SerpApi ' + r.status) });
-    if (usageCache && usageCache.left != null) usageCache.left--;
+    spent();
     const seen = new Set();
     const deals = (j.destinations || []).map(d => ({
       dest: String((d.destination_airport || {}).code || ''), city: d.name || '', country: d.country || '',
@@ -356,7 +362,7 @@ async function flightExplore(q){                                          // q: 
     })).filter(d => isAp(d.dest) && d.price > 0 && isDate(d.dep))
       .sort((a, b) => a.price - b.price).filter(d => !seen.has(d.dest) && seen.add(d.dest));   // one per airport: the cheapest
     const body = JSON.stringify({ ok: true, currency: cur, at: Date.now(), deals });
-    exploreCache.set(ck, { t: Date.now(), body });
+    remember(exploreCache, ck, { t: Date.now(), body });
     return out(200, body);
   } catch (e) { return out(502, { error: 'SerpApi unreachable: ' + e.message }); }
 }
@@ -385,13 +391,13 @@ async function hotelGo(q){                                                // q: 
     const r = await fetch('https://serpapi.com/search.json?' + p, { signal: AbortSignal.timeout(20000) });
     const j = await r.json();
     if (!r.ok || j.error) return go(fb);
-    if (usageCache && usageCache.left != null) usageCache.left--;
+    spent();
     const night = x => +((x.rate_per_night || {}).extracted_lowest) || 0;
     const best = list => (list || []).filter(x => x && /^https:\/\/[!-~]+$/.test(x.link || '') && night(x) > 0)       // a header-safe link only
       .sort((a, b) => night(a) - night(b))[0];
     const o = best(j.prices) || best(j.featured_prices);                  // featured ones are ads: only when no other site has a link
     const url = o ? o.link : fb;
-    goCache.set(ck, { t: Date.now(), url });
+    remember(goCache, ck, { t: Date.now(), url });
     return go(url);
   } catch (e) { return go(fb); }
 }
@@ -413,6 +419,7 @@ async function serpUsage(){
 function resolveFile(pathname){
   let p;
   try { p = decodeURIComponent(pathname); } catch (e) { return null; }      // malformed, e.g. "/%"
+  if (p.includes('\0')) return null;                                       // "/js/%00": fs throws on it and that stopped the server
   if (p === '/') p = '/index.html';
   const file = path.normalize(path.join(ROOT, p));
   // only the site itself: the pages in the root, and the css, js, image, app-icon and data folders
@@ -423,13 +430,14 @@ function resolveFile(pathname){
 function serveFile(req, res, url){
   const file = resolveFile(url.pathname);
   if (!file) return send(res, 404, 'Not found', 'text/plain');
-  fs.readFile(file, (err, data) => {
+  try { fs.readFile(file, onRead); } catch (e) { return send(res, 404, 'Not found', 'text/plain'); }   // a bad path must never stop the server
+  function onRead(err, data){
     if (err) return send(res, 404, 'Not found', 'text/plain');
     const cookie = /\.html$/i.test(file) && stats.cookieFor(req.headers);
     if (cookie) res.setHeader('Set-Cookie', cookie);
     if (url.pathname === '/js/common.js') stats.record(req.headers, process.env.VISITS_DIR);      // an opened page: count it
     send(res, 200, data, TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream');
-  });
+  }
 }
 
 const SITE = `http://localhost:${PORT}/index.html`;

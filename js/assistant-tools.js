@@ -120,7 +120,7 @@ async function runTool(name,input){
       price_type:d.src==='tp'?'recent Aviasales price (may change)':'live Ryanair price',book:d.src==='tp'?d.link:null,
       visa_turkish_passport:VISA.info(fromAny?d.origin:d.dest).label}));
     return {airline:'Ryanair (live) + other airlines (recent prices, when available)',origins_checked:origins,travellers:(T.adults||1)+(T.children||0),found:best.size,
-      deals,...(failed===origins.length?{error:'Could not reach Ryanair'}:{}),...(!deals.length?{note:'No Ryanair flights match. Try other dates, include_nearby, or a different origin.'}:{})};
+      deals,...(origins.length&&failed===origins.length?{error:'Could not reach Ryanair'}:{}),...(!deals.length?{note:'No Ryanair flights match. Try other dates, include_nearby, or a different origin.'}:{})};
   }
   throw new Error('Unknown tool '+name);
 }
