@@ -95,9 +95,8 @@ const IDEAS = {
     const cur=H.trip().currency||'EUR', q={from:fromCode,...w,currency:cur,signal};
     const soft=p=>p.catch(e=>{ if(/cancelled/.test(e&&e.message)) throw e; return null; });
     const kiwi=c=>soft(KIWI.anywhere({...w,from:[fromCode],to:null,currency:c,signal}));
-    let [ry,tp,kw]=await Promise.all([
+    let [ry,kw]=await Promise.all([
       RYANAIR.roundTrips(q).then(r=>r.map(x=>({...x,src:'ryanair',airline:'FR'}))).catch(()=>null),
-      TP.available().then(ok=>ok?TP.roundTrips(q):[]).catch(()=>null),
       kiwi(cur) ]);
     // Ryanair has no prices in some currencies (TRY): it answers in EUR, so the others are asked in the same currency and the prices compare
     const c=(ry&&ry[0]&&ry[0].cur)||cur;
@@ -107,7 +106,7 @@ const IDEAS = {
     // Google Flights Explore (250 searches a month) only when Kiwi found nothing
     const g=kiwiOk?[]:await this.google(fromCode,w,c,signal,auto).catch(()=>null);
     NET.check(signal);
-    const list=this.pick([...(ry||[]),...(tp||[]),...(kw||[]),...(g||[])],fromCode,w);
+    const list=this.pick([...(ry||[]),...(kw||[]),...(g||[])],fromCode,w);
     if(!list.length&&ry===null) throw new Error('Could not load prices');   // Ryanair, the main source, failed: "nothing found" would be wrong
     return list;
   },

@@ -19,7 +19,7 @@ Static HTML/CSS/vanilla JS, no build step, no npm dependencies. `server.js` (Nod
 - Deploy: home server clone in `~/heybe`: `git pull && systemctl --user restart heybe`, after every push.
 
 ## Conventions
-- Live prices only: Travelpayouts is off (`TP_ENABLED = false` in `server.js`); never show cached fares.
+- Live prices only: cached fares (Travelpayouts) were removed; never bring back a cached fare source.
 - Free sources first: `KIWI` in `js/common.js` (browser, no key; it must send no Referer or it returns nothing; it blocks headless Chrome, so live checks need a normal user agent). `/flights/live` tries keyless Google, then SerpApi, Scrape.do, HasData (`*.key` files). Explore only when Kiwi fails.
 - SerpApi free plan (250/month): Explore stops when fewer than 30 searches are left; hotel Book (`/hotels/go`) below 10; the public link gets 20 new searches an hour (`LINK_PER_HOUR`).
 - A new page: add it to the nav of every page, `PAGES` in `streamlit_app.py` and `tests/browser/run.py`, and `help.html`.

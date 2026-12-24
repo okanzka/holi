@@ -1,8 +1,7 @@
 /* ============ Heybe — local server ============
-   Serves the site at http://localhost:8080 and forwards a few read-only
-   Travelpayouts (Aviasales Data API) price requests, adding your API token.
-   The token never reaches the browser: it is read from the file
-   "travelpayouts.key" next to this script (or the TRAVELPAYOUTS_TOKEN variable).
+   Serves the site at http://localhost:8080 and asks the price sources that need a key or no CORS
+   (Google Flights, SerpApi, Scrape.do, HasData, Xotelo, Wikidata). Keys are read from *.key files
+   next to this script (or environment variables) and never reach the browser.
 
    Start:  node server.js      (or double-click start.bat)
    Needs:  Node.js 18+ (no packages to install)                                  */
@@ -13,7 +12,6 @@ const stats = require('./stats.js');
 
 const PORT = +process.env.PORT || 8080;
 const ROOT = __dirname;
-const KEY_FILE = path.join(ROOT, 'travelpayouts.key');
 
 /* optional: SerpApi key (Google Hotels prices for the stay planner) in serpapi.key */
 function serpKey(){
@@ -21,15 +19,6 @@ function serpKey(){
   try { return fs.readFileSync(path.join(ROOT, 'serpapi.key'), 'utf8').trim(); } catch (e) { return ''; }
 }
 
-function token(){
-  if (process.env.TRAVELPAYOUTS_TOKEN) return process.env.TRAVELPAYOUTS_TOKEN.trim();
-  try { return fs.readFileSync(KEY_FILE, 'utf8').trim(); } catch (e) { return ''; }
-}
-
-/* only these read-only price endpoints are forwarded */
-const ALLOWED = ['/aviasales/v3/prices_for_dates', '/aviasales/v3/grouped_prices', '/aviasales/v3/get_latest_prices'];
-const cache = new Map();            // url -> {t, status, body}
-const CACHE_MS = 10 * 60 * 1000;
 
 const TYPES = { '.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.css':'text/css; charset=utf-8',
   '.json':'application/json', '.png':'image/png', '.jpg':'image/jpeg', '.jpeg':'image/jpeg', '.webp':'image/webp', '.svg':'image/svg+xml', '.ico':'image/x-icon', '.webmanifest':'application/manifest+json' };
@@ -61,27 +50,11 @@ function linkOk(o){
 const LINK_BUSY = { error: 'Too many new price searches through this link in the last hour. Try again later, or use the prices already shown.' };
 const out = (status, obj) => ({ status, body: typeof obj === 'string' ? obj : JSON.stringify(obj) });
 
-/* Travelpayouts fares are other people's searches, often days old: a "deal" can be long sold out
-   (NUE→VLC 22 Dec 2026, €66 seen 6 days earlier). Heybe shows live prices only, so this source is off. */
-const TP_ENABLED = false;
-async function tpGet(apiPath, search){                                    // apiPath without the "/tp" prefix
-  if (apiPath === '/health') return out(200, { ok: true, token: TP_ENABLED && !!token(), hotels: !!serpKey(), explore: !!serpKey(), freeHotels: true,
+/* what this server can do, for the pages and the MCP server (at /tp/health: the address older pages still ask).
+   Cached fares (Travelpayouts) were removed in Dec 2026: other people's searches, often days old and sold out. */
+function health(){
+  return out(200, { ok: true, hotels: !!serpKey(), explore: !!serpKey(), freeHotels: true,
     gfree: gfOn(), scrapedo: PAID.scrapedo.ready(), hasdata: PAID.hasdata.ready() });   // live flight prices: free Google Flights, paid backups with credits left
-  if (!ALLOWED.includes(apiPath)) return out(404, { error: 'not allowed' });
-  if (!TP_ENABLED) return out(410, { error: 'Cached Travelpayouts fares are turned off: Heybe shows live prices only.' });
-  const tk = token();
-  if (!tk) return out(503, { error: 'No Travelpayouts token. Put it in travelpayouts.key next to server.js.' });
-  const target = 'https://api.travelpayouts.com' + apiPath + (search || '');
-  const hit = cache.get(target);
-  if (hit && Date.now() - hit.t < CACHE_MS) return out(hit.status, hit.body);
-  try {
-    const r = await fetch(target, { headers: { 'X-Access-Token': tk, 'Accept-Encoding': 'gzip' }, signal: AbortSignal.timeout(15000) });
-    const body = await r.text();
-    if (r.ok) remember(cache, target, { t: Date.now(), status: r.status, body });
-    return out(r.status, body);
-  } catch (e) {
-    return out(502, { error: 'Travelpayouts unreachable: ' + e.message });
-  }
 }
 
 /* Google Hotels through SerpApi: one search per city and date range, cached for 1 hour (SerpApi itself keeps a search that long for free).
@@ -674,7 +647,7 @@ function openBrowser(){
   exec(cmd, () => {});
 }
 
-module.exports = { corsOrigin, tpGet, hotelSearch, hotelGo, hotelFree, hotelCountry, countryCities, cityGeo, flightLive, flightExplore, serpUsage, resolveFile, TYPES, LINK_PER_HOUR,
+module.exports = { corsOrigin, health, hotelSearch, hotelGo, hotelFree, hotelCountry, countryCities, cityGeo, flightLive, flightExplore, serpUsage, resolveFile, TYPES, LINK_PER_HOUR,
   gfTfs, gfParse, GF, PAID, PAID_FREE };
 if (require.main !== module) return;                                      // required as a library: don't start the server
 
@@ -686,7 +659,7 @@ const server = http.createServer((req, res) => {
   let url;
   try { url = new URL(req.url, 'http://localhost'); } catch (e) { return send(res, 400, 'Bad request', 'text/plain'); }
   if (req.method !== 'GET') return send(res, 405, 'Method not allowed', 'text/plain');
-  if (url.pathname.startsWith('/tp/')) return reply(res, tpGet(url.pathname.slice(3), url.search), req);
+  if (url.pathname === '/tp/health') return reply(res, Promise.resolve(health()), req);
   if (url.pathname === '/hotels/search') return reply(res, hotelSearch(url.searchParams, viaLink(req)), req);
   if (url.pathname === '/hotels/go') return reply(res, hotelGo(url.searchParams, viaLink(req)), req);
   if (url.pathname === '/hotels/free') return reply(res, hotelFree(url.searchParams), req);

@@ -3,19 +3,9 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { load } = require('./load');
 
-const ok = data => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(data) });
-const row = (o, d, day, price) => ({ origin: o, destination: d, departure_at: `2027-01-${day}T10:00:00+01:00`, price, airline: 'PC', flight_number: '1', transfers: 0 });
+const { ryanairFetch, row } = require('./ryanair-fake');
 /* rows: every flight out of a city (one-way search); days: 'A>B' -> {day: price} (daily fares of one pair) */
-function fakeFetch(rows, days, asked = []){
-  return url => { const u = new URL(url), q = u.searchParams;
-    if (url.includes('ryanair')) return ok(url.includes('cheapestPerDay') ? { outbound: { fares: [] } } : { fares: [] });
-    if (u.pathname === '/tp/health') return ok({ token: true });
-    if (u.pathname.endsWith('/prices_for_dates') && !q.get('departure_at').slice(8)) return ok({ success: true, data: rows[q.get('origin')] || [] });
-    if (u.pathname.endsWith('/grouped_prices')) { const k = q.get('origin') + '>' + q.get('destination'); asked.push(k);
-      return ok({ success: true, data: Object.fromEntries(Object.entries(days[k] || {}).map(([d, p]) => [`2027-01-${d}`,
-        { price: p, airline: 'U2', flight_number: '2', departure_at: `2027-01-${d}T08:00:00+01:00`, transfers: 0 }])) }); }
-    return ok({ success: true, data: [] }); };
-}
+const fakeFetch = (rows, days, asked = []) => ryanairFetch(rows, days, asked);
 const opts = { from: 'NUE', outFrom: '2027-01-01', outTo: '2027-01-03', latest: '2027-01-14', minN: 3, maxN: 3, currency: 'EUR' };
 
 test('Nuremberg → Mallorca → Malta → Anywhere → Nuremberg: fixed stops in order, the fares pick the open one', async () => {

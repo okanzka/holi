@@ -1,7 +1,7 @@
 """Browser checks for Heybe (Playwright for Python, no npm packages).
 
     npm run test:browser            layout and page checks; requests to other sites are blocked, so it is quick and steady
-    npm run test:browser -- --live  also real searches (Ryanair, Travelpayouts, FlixBus, Transitous): slower, needs internet
+    npm run test:browser -- --live  also real searches (Ryanair, Kiwi.com, FlixBus, Transitous): slower, needs internet
 
 Needs once:  pip install playwright  and  python -m playwright install chromium
 Starts its own server (server.js) on a free port and stops it at the end. Exit code 1 when a check fails.

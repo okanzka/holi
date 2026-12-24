@@ -587,8 +587,6 @@ html[data-theme="dark"] .cal-sum{box-shadow:0 0 0 1px rgba(255,255,255,.08)}
 .mgrid .day .dal img{width:13px;height:13px}
 
 /* ---------- "Ryanair only" banner + airline chips ---------- */
-.tp-banner{background:var(--y-bg);color:var(--ink);border-radius:18px;padding:16px 20px;margin-top:20px;font-size:.96rem;line-height:1.5}
-.tp-banner code{background:var(--paper);padding:1px 7px;border-radius:6px}
 .al-chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 14px}
 .al-lbl{font-size:.8rem;font-weight:600;color:var(--ink-soft);margin-right:4px}
 .chip{display:inline-flex;align-items:center;gap:6px;border:0;background:var(--sand);border-radius:999px;padding:6px 12px;font:inherit;font-weight:600;font-size:.85rem;cursor:pointer;color:var(--ink);

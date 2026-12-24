@@ -172,7 +172,7 @@ test('Scrape.do and HasData stop at their free credits; an error answer costs no
     assert.deepStrictEqual(src, ['hasdata', 'scrapedo', 'scrapedo', 429, 429, 429], 'then only SerpApi is left (and out of searches)');
     assert.strictEqual(N.n('scrapedo'), 3, 'the error answer gave its credit back: two searches after it');
     assert.strictEqual(N.n('hasdata'), 1);
-    const h = JSON.parse((await S.tpGet('/health', '')).body);
+    const h = JSON.parse(S.health().body);
     assert.deepStrictEqual([h.scrapedo, h.hasdata], [false, false]);
   } finally { delete process.env.NO_GFREE; }
 });
@@ -182,7 +182,7 @@ test('circuit breaker: after 3 failures in a row, Google is left alone for a whi
   for (const p of Object.values(S.PAID)) p.ready = () => false;
   let down = true;
   const N = net({ google: () => down ? page('', 429) : page(FIX('gflights-oneway.html')) });
-  const health = async () => JSON.parse((await S.tpGet('/health', '')).body).gfree;
+  const health = async () => JSON.parse(S.health().body).gfree;
   assert.strictEqual(await health(), true);
   for (const d of ['01', '02']) await live(S, { dep: '2027-03-' + d, free: '1' });
   down = false; assert.strictEqual(body(await live(S, { dep: '2027-03-03', free: '1' })).source, 'google', 'a success starts the count again');
@@ -227,7 +227,7 @@ test('an empty Google answer is asked once more; empty twice is "no flights", no
     assert.strictEqual(r.status, 200); assert.deepStrictEqual([body(r).flights, body(r).source], [[], 'google']);
   }
   assert.strictEqual(N.n('google'), 6); assert.strictEqual(N.n('serpapi'), 0, 'no paid search to confirm nothing flies');
-  assert.strictEqual(JSON.parse((await S.tpGet('/health', '')).body).gfree, true, 'not counted as failures');
+  assert.strictEqual(JSON.parse(S.health().body).gfree, true, 'not counted as failures');
 });
 
 test("one Google request at a time, a gap between them; Google's own redirect followed, its consent page a failure", async () => {
@@ -248,10 +248,10 @@ test("one Google request at a time, a gap between them; Google's own redirect fo
 
 test('health tells the page which live sources are on', async () => {
   const S = fresh(); keys();
-  let h = JSON.parse((await S.tpGet('/health', '')).body);
+  let h = JSON.parse(S.health().body);
   assert.deepStrictEqual([h.gfree, h.scrapedo, h.hasdata], [true, true, true]);
   process.env.NO_GFREE = '1';
-  try { h = JSON.parse((await S.tpGet('/health', '')).body); assert.strictEqual(h.gfree, false); } finally { delete process.env.NO_GFREE; }
+  try { h = JSON.parse(S.health().body); assert.strictEqual(h.gfree, false); } finally { delete process.env.NO_GFREE; }
 });
 
 test("SerpApi's last searches are kept for hotels: Scrape.do and HasData go first then", async () => {

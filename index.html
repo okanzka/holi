@@ -96,7 +96,6 @@
   </section>
 
   <!-- shown when the page is not opened through server.js -->
-  <section class="tp-banner hidden" id="tpBanner"></section>
 
   <!-- ================= ANYWHERE MODE ================= -->
   <div id="anyMode" class="hidden">
@@ -179,7 +178,7 @@
     <!-- Pegasus-style fare calendar -->
     <section class="card fare-cal">
       <div class="row"><h2 style="margin:0"><span class="ico">📅</span>Fare calendar</h2>
-        <span class="live-tag">Lowest fare per day</span><span id="calSrc"></span><span class="spacer"></span>
+        <span class="live-tag">Lowest fare per day</span><span class="live-tag" style="background:var(--b-bg);color:var(--b-fg)">All airlines</span><span class="spacer"></span>
         <div class="seg" id="calView"><button type="button" data-v="week">Week</button><button type="button" data-v="month">Month</button></div></div>
       <p class="sub" style="margin-top:6px">Pick a day to see the fares on the days around it. Green = cheapest day in view. Prices are per person, one way; the logo shows the airline.</p>
       <div class="legs" id="legs">

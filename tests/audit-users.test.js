@@ -7,17 +7,6 @@ const { flightLive } = require('../server.js');
 
 const store = () => { const m = new Map(); return { getItem: k => m.has(k) ? m.get(k) : null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) }; };
 
-test('a round trip over two months never asks for a return month before the departure month', async () => {
-  const { TP } = load('airports.js', 'common.js', { localStorage: store() });
-  const asked = [];
-  TP.get = async (p, q) => { asked.push([q.departure_at, q.return_at]);
-    if (q.return_at < q.departure_at.slice(0, 7)) throw new Error('400');            // what Travelpayouts does
-    return q.departure_at === '2026-12' && q.return_at === '2027-01' ? [{ origin: 'NUE', destination: 'AYT', departure_at: '2026-12-28T10:00:00', return_at: '2027-01-04T10:00:00', price: 90, airline: 'PC' }] : []; };
-  const r = await TP.roundTrips({ from: 'NUE', outFrom: '2026-12-28', outTo: '2027-01-03', inFrom: '2026-12-30', inTo: '2027-01-08', currency: 'EUR' });
-  assert.deepStrictEqual(Array.from(r, x => x.airline), ['PC']);
-  assert.ok(asked.every(([d, m]) => m >= d.slice(0, 7)), JSON.stringify(asked));
-});
-
 test('a link with only a start date keeps the trip length; an end before the start is never kept', () => {
   const { H } = load('airports.js', 'common.js', { localStorage: store() });
   const trip = { start: '2027-01-16', end: '2027-01-23' };

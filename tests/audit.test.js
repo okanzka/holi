@@ -28,37 +28,29 @@ test('airlines seen in live results have names, not just codes', () => {
 });
 
 test('a Ryanair day does not keep another airline\'s fare from an earlier search', async () => {
-  const { FARES, RYANAIR, TP } = load('airports.js', 'common.js');
+  const { FARES, RYANAIR, KIWI } = load('airports.js', 'common.js');
   const cached = { '2026-12-20': { price: 40, cur: 'EUR' } };       // the per-day cache hands back the same objects
   RYANAIR.perDay = async () => cached;
-  TP.available = async () => true;
-  TP.perDay = async () => ({ '2026-12-20': { price: 50, airline: 'PC', src: 'tp' } });
-  assert.equal((await FARES.perDay('NUE', 'AYT', [], 'EUR', false))['2026-12-20'].alt.airline, 'PC');
-  TP.perDay = async () => ({});                                       // e.g. "direct only": Pegasus no longer fits
-  assert.equal((await FARES.perDay('NUE', 'AYT', [], 'EUR', true))['2026-12-20'].alt, undefined);
+  const o = { kiwi: ['2026-12-20', '2026-12-20'] };
+  KIWI.perDay = async () => ({ '2026-12-20': { price: 50, airline: 'PC', src: 'kiwi' } });
+  assert.equal((await FARES.perDay('NUE', 'AYT', [], 'EUR', false, null, o))['2026-12-20'].alt.airline, 'PC');
+  KIWI.perDay = async () => ({});                                     // e.g. "direct only": Pegasus no longer fits
+  assert.equal((await FARES.perDay('NUE', 'AYT', [], 'EUR', true, null, o))['2026-12-20'].alt, undefined);
 });
 
 const tools = () => load('airports.js', 'common.js', 'visa.js', 'assistant-tools.js', { localStorage });
 
-test('MCP find_multi_city links each leg to the airline that flies it', async () => {
+test('MCP find_multi_city links each leg to its own Ryanair booking and names the airline', async () => {
   const { MULTI, HEYBE_TOOLS } = tools();
   MULTI.search = async () => ({ itineraries: [{ total: 90, cur: 'EUR', stops: 1, nights: [3], legs: [
-    { from: 'NUE', to: 'AYT', dep: '2027-05-01T10:00', price: 60, src: 'tp', airline: 'PC', link: 'https://www.aviasales.com/x' },
+    { from: 'NUE', to: 'AYT', dep: '2027-05-01T10:00', price: 60, src: 'ryanair', airline: 'RK' },
     { from: 'AYT', to: 'NUE', dep: '2027-05-04T10:00', price: 30, src: 'ryanair', airline: 'FR' }] }] });
   const r = await HEYBE_TOOLS.run('find_multi_city', { home: 'NUE', depart_from: '2027-05-01', home_by: '2027-05-10', stops: 1 });
-  assert.equal(r.routes[0].legs[0].book, 'https://www.aviasales.com/x');
-  assert.match(r.routes[0].legs[1].book, /ryanair\.com/);
+  const [a, b] = r.routes[0].legs;
+  assert.match(a.book, /ryanair\.com.*originIata=NUE.*destinationIata=AYT/);
+  assert.match(b.book, /ryanair\.com.*originIata=AYT.*destinationIata=NUE/);
+  assert.equal(b.airline, 'Ryanair');
   assert.doesNotMatch(r.airline, /^Ryanair \(live\),/);
-});
-
-test('MCP find_deals names the airline of an all-airline fare without a flight number', async () => {
-  const { RYANAIR, TP, HEYBE_TOOLS } = tools();
-  RYANAIR.oneWays = async () => [];
-  TP.available = async () => true;
-  TP.oneWays = async () => [{ origin: 'NUE', dest: 'AYT', destCity: 'Antalya', country: 'Turkey', outDep: '2027-05-01T10:00',
-    pp: 80, cur: 'EUR', airline: 'PC', outFlight: 'PC', src: 'tp', link: 'https://www.aviasales.com/y' }];
-  const r = await HEYBE_TOOLS.run('find_deals', { from: 'NUE', to: 'AYT', depart_from: '2027-05-01' });
-  assert.equal(r.deals[0].airline, 'Pegasus');
 });
 
 test('the local server serves only the site, not tests, tools or notes', () => {

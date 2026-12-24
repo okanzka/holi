@@ -47,8 +47,7 @@ test('from a country to an airport in that country, the flights are shown', asyn
 });
 
 test('MCP find_deals: from a country to an airport in it', async () => {
-  const { RYANAIR, TP, HEYBE_TOOLS } = load('airports.js', 'common.js', 'visa.js', 'assistant-tools.js', { localStorage: { getItem: () => null, setItem(){}, removeItem(){} } });
-  TP.available = async () => false;
+  const { RYANAIR, HEYBE_TOOLS } = load('airports.js', 'common.js', 'visa.js', 'assistant-tools.js', { localStorage: { getItem: () => null, setItem(){}, removeItem(){} } });
   RYANAIR.roundTrips = async ({ from, to }) => (['MAD', 'BCN'].includes(from) ? [{ origin: from, dest: to, destCity: 'Palma', country: 'Spain', outDep: '2027-05-02T06:00:00', inDep: '2027-05-06T09:00:00', pp: 50, cur: 'EUR' }] : []);
   const r = await HEYBE_TOOLS.run('find_deals', { from: 'C:ES', to: 'PMI', depart_from: '2027-05-01', depart_to: '2027-05-03', return_from: '2027-05-05', return_to: '2027-05-07' });
   assert.ok(r.deals.length >= 1, JSON.stringify(r).slice(0, 200));

@@ -3,19 +3,9 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { load } = require('./load');
 
-const ok = data => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(data) });
-const row = (o, d, day, price) => ({ origin: o, destination: d, departure_at: `2027-01-${day}T10:00:00+01:00`, price, airline: 'PC', flight_number: '1', transfers: 0 });
-function fakeFetch(asked, backFrom, backTo){
-  const rows = { NUE: [row('NUE', 'IST', '02', 50)], IST: [row('IST', 'FCO', '05', 30)] };
-  return url => { const u = new URL(url), q = u.searchParams;
-    if (url.includes('ryanair')) return ok(url.includes('cheapestPerDay') ? { outbound: { fares: [] } } : { fares: [] });
-    if (u.pathname === '/tp/health') return ok({ token: true });
-    if (u.pathname.endsWith('/prices_for_dates') && !q.get('departure_at').slice(8)) return ok({ success: true, data: rows[q.get('origin')] || [] });
-    if (u.pathname.endsWith('/grouped_prices')) { asked.push(q.get('origin') + '>' + q.get('destination'));
-      if (q.get('origin') === backFrom && q.get('destination') === backTo)
-        return ok({ success: true, data: { '2027-01-09': { price: 60, airline: 'U2', flight_number: '2', departure_at: '2027-01-09T08:00:00+01:00', transfers: 0 } } }); }
-    return ok({ success: true, data: [] }); };
-}
+const { ryanairFetch, row } = require('./ryanair-fake');
+const fakeFetch = (asked, backFrom, backTo) => ryanairFetch({ NUE: [row('NUE', 'IST', '02', 50)], IST: [row('IST', 'FCO', '05', 30)] },
+  { [backFrom + '>' + backTo]: { '09': 60 } }, asked);
 const opts = { from: 'NUE', last: 'FCO', stops: 1, outFrom: '2027-01-01', outTo: '2027-01-03', latest: '2027-01-14', minN: 3, maxN: 5, currency: 'EUR' };
 
 test('open jaw: the trip ends at B, not back home', async () => {
@@ -42,18 +32,8 @@ test('without B the route still flies home', async () => {
 });
 
 /* 🌍 Anywhere in the last stop, in B, and in "must visit" */
-function anyFetch(asked){
-  const rows = { NUE: [row('NUE', 'IST', '02', 50), row('NUE', 'FCO', '02', 80)], IST: [row('IST', 'FCO', '05', 30)],
-    FCO: [row('FCO', 'BCN', '09', 40), row('FCO', 'NUE', '08', 10)] };
-  return url => { const u = new URL(url), q = u.searchParams;
-    if (url.includes('ryanair')) return ok(url.includes('cheapestPerDay') ? { outbound: { fares: [] } } : { fares: [] });
-    if (u.pathname === '/tp/health') return ok({ token: true });
-    if (u.pathname.endsWith('/prices_for_dates') && !q.get('departure_at').slice(8)) return ok({ success: true, data: rows[q.get('origin')] || [] });
-    if (u.pathname.endsWith('/grouped_prices')) { asked.push(q.get('origin') + '>' + q.get('destination'));
-      if (q.get('origin') === 'FCO' && q.get('destination') === 'NUE')
-        return ok({ success: true, data: { '2027-01-09': { price: 60, airline: 'U2', flight_number: '2', departure_at: '2027-01-09T08:00:00+01:00', transfers: 0 } } }); }
-    return ok({ success: true, data: [] }); };
-}
+const anyFetch = asked => ryanairFetch({ NUE: [row('NUE', 'IST', '02', 50), row('NUE', 'FCO', '02', 80)], IST: [row('IST', 'FCO', '05', 30)],
+  FCO: [row('FCO', 'BCN', '09', 40), row('FCO', 'NUE', '08', 10)] }, { 'FCO>NUE': { '09': 60 } }, asked);
 
 test('last stop = Anywhere: any city with a direct flight home can be the last stop', async () => {
   const { MULTI } = load('airports.js', 'common.js', { fetch: anyFetch([]), URL });

@@ -59,9 +59,8 @@ test('the server caches have a size limit (anyone with the link can ask for new 
 test('MCP find_deals does not blame Ryanair when there are simply no routes', async () => {
   const store = new Map();
   const localStorage = { getItem: k => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) };
-  const { RYANAIR, TP, HEYBE_TOOLS } = load('airports.js', 'common.js', 'visa.js', 'assistant-tools.js', { localStorage });
+  const { RYANAIR, HEYBE_TOOLS } = load('airports.js', 'common.js', 'visa.js', 'assistant-tools.js', { localStorage });
   RYANAIR.sourcesTo = async () => [];
-  TP.available = async () => false;
   const r = await HEYBE_TOOLS.run('find_deals', { from: 'ANY', to: 'IST', depart_from: '2027-05-01' });
   assert.equal(r.error, undefined);
   assert.ok(r.note);

@@ -5,13 +5,13 @@
    the agent hub, Claude Code (`claude mcp add holi -- node <path>/mcp/holi-mcp.js`), etc.
 
    Transport: stdio, newline-delimited JSON-RPC 2.0. No packages needed (Node 18+).
-   Keys: same as server.js (travelpayouts.key / serpapi.key or their env variables).
+   Keys: same as server.js (serpapi.key and the other *.key files, or their env variables).
    Optional env: HOLI_CURRENCY (default EUR), HOLI_ADULTS (default 1).                 */
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const readline = require('readline');
-const { tpGet, hotelSearch, hotelFree } = require('../server.js');
+const { health, hotelSearch, hotelFree } = require('../server.js');
 
 const ROOT = path.join(__dirname, '..');
 const VERSION = '1.0.0';
@@ -24,7 +24,7 @@ function loadSite(){
   // the page calls the local server with relative URLs; answer those in-process
   const siteFetch = async (url, opts) => {
     const u = String(url);
-    if (u.startsWith('/tp/')) { const x = new URL(u, 'http://local'); const r = await tpGet(x.pathname.slice(3), x.search);
+    if (u.startsWith('/tp/health')) { const r = health();
       return new Response(r.body, { status: r.status, headers: { 'Content-Type': 'application/json' } }); }
     return fetch(u, opts);
   };

@@ -1,5 +1,5 @@
-# secrets: your Travelpayouts API token stays on your computer
-travelpayouts.key
+# secrets: API keys (serpapi.key, scrapedo.key, hasdata.key…) stay on your computer
+*.key
 .env
 
 # local / OS clutter
@@ -8,8 +8,6 @@ node_modules/
 Thumbs.db
 desktop.ini
 _*.html
-serpapi.key
-*.key
 __pycache__/
 .impeccable/
 

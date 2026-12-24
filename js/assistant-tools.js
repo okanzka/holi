@@ -78,8 +78,7 @@ async function runTool(name,input){
         visa_per_stop:it.legs.slice(0,-1).map(l=>`${l.to}: ${VISA.info(l.to).label}`),
         legs:it.legs.map(l=>({from:l.from,to:l.to,depart:l.dep.replace('T',' ').slice(0,16),price:l.price,
           airline:AIRLINES[l.airline]||l.airline||'Ryanair',
-          book:l.src==='tp'?(l.link||FLIGHT_SITES[0].url({from:l.from,to:l.to,dep:l.dep.slice(0,10),ret:null,adults:T.adults,children:T.children,cabin:T.cabin}))
-            :RYANAIR.bookUrl({from:l.from,to:l.to,dep:l.dep.slice(0,10),ret:null,adults:T.adults,children:T.children})}))})),
+          book:RYANAIR.bookUrl({from:l.from,to:l.to,dep:l.dep.slice(0,10),ret:null,adults:T.adults,children:T.children})}))})),
       ...(!r.itineraries.length?{note:'No combinations fit. Suggest more flexible dates, a later home_by, or fewer nights per city.'}:{})};
   }
   if(name==='route_calendar'){
@@ -114,12 +113,6 @@ async function runTool(name,input){
       const ryFrom=new Set(got.map(d=>d.origin));
       got.push(...kw.filter(d=>!(ryFrom.has(d.origin)&&(d.carriers||[]).every(c=>H.RY.includes(c)))));   // Ryanair answered: its own live price
     }
-    // all other airlines (cached Aviasales prices) when the local server is running
-    if(await TP.available()){
-      const qs=fromAny?(toAirport?[{from:null,to:toAirport}]:AP.inCountry(toCC,8).map(a=>({from:null,to:a.code}))):origins.slice(0,10).map(o=>({from:o,to:toAirport}));
-      await pool(qs,4,async q=>{ got.push(...await (rt?TP.roundTrips({...q,...p,minN:input.min_nights||1,maxN:input.max_nights||60,currency:T.currency})
-        :TP.oneWays({...q,outFrom:p.outFrom,outTo:p.outTo,currency:T.currency}))); });
-    }
     const best=new Map();
     got.forEach(d=>{ const a=AP.byCode(d.dest); d.cc=a?a.cc:''; if(toCC&&d.cc!==toCC) return; if(!fromAny&&!toAirport&&origins.includes(d.dest)) return;
       const k=(fromCountry||fromAny)?d.origin+'>'+d.dest:d.dest, c=best.get(k); if(!c||d.pp<c.pp) best.set(k,d); });
@@ -128,8 +121,8 @@ async function runTool(name,input){
       depart:d.outDep.replace('T',' ').slice(0,16),return:d.inDep?d.inDep.replace('T',' ').slice(0,16):null,
       nights:d.inDep?H.diff(H.parse(d.outDep.slice(0,10)),H.parse(d.inDep.slice(0,10))):null,price_per_person:d.pp,currency:d.cur,airline:[...new Set([H.alOf(d),d.inAirline].filter(Boolean))].map(c=>AIRLINES[c]||c).join(' + '),   // a mixed trip: both airlines
       stops:Math.max(d.stops||0,d.rstops||0),
-      price_type:d.src==='tp'?'cached price (may be sold out)':d.src==='kiwi'?'live Kiwi.com price (one booking)':'live Ryanair price',
-      book:d.src==='tp'?d.link:d.src==='kiwi'?KIWI.book(d,T.adults||1,T.children||0):null,
+      price_type:d.src==='kiwi'?'live Kiwi.com price (one booking)':'live Ryanair price',
+      book:d.src==='kiwi'?KIWI.book(d,T.adults||1,T.children||0):null,
       visa_turkish_passport:VISA.info(fromAny?d.origin:d.dest).label}));
     return {airline:fromAny?'Ryanair only (live prices) when the origin is ANY; give make_links for other airlines':'Ryanair live, plus every other airline live from Kiwi.com',origins_checked:origins,travellers:(T.adults||1)+(T.children||0),found:best.size,
       deals,...(origins.length&&failed===origins.length?{error:'Could not reach Ryanair'}:{}),...(!deals.length?{note:'No flights match. Try other dates, include_nearby, or a different origin.'}:{})};

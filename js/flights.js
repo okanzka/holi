@@ -85,15 +85,6 @@ async function loadAnywhere(){
       QUOTA.refresh();
     }
   }
-  // every other airline (Travelpayouts, cached prices) when the local server is running
-  if(await TP.available()){
-    const rt=T.tripType==='rt', p={...r,minN:T.minNights||1,maxN:60,currency:T.currency,direct:!!T.direct,signal};
-    const qs=fromAny?(toAirport?[{from:null,to:toAirport}]:AP.inCountry(toCC,8).map(a=>({from:null,to:a.code})))
-      :origins.slice(0,fromCountry?10:origins.length).map(o=>({from:o,to:toAirport}));
-    await pool(qs,4,async q=>{ res.push({ok:true,tp:true,v:await (rt?TP.roundTrips({...p,...q}):TP.oneWays({...q,outFrom:r.outFrom,outTo:r.outTo,currency:T.currency,direct:!!T.direct,signal}))}); },signal);
-    // round trips glued from two one-way tickets: many more airlines (the first 3 departure airports only, to keep it quick)
-    if(rt&&!fromAny) await pool(qs.slice(0,3),1,async q=>{ res.push({ok:true,tp:true,v:await TP.mixedRoundTrips({...p,...q})}); },signal);
-  }
   if(any.key!==key||signal.aborted) return;        // a newer search started
   // from one airport: cheapest per destination. From a country: cheapest per departure+destination pair
   const best=new Map(); let failed=0;
@@ -258,17 +249,14 @@ function renderAlChips(list){
     renderAnywhere(); });
 }
 const dealBook=d=>d.src==='google'?FLIGHT_SITES[0].url({from:d.origin,to:d.dest,dep:d.dep,ret:d.ret,adults:T.adults,children:T.children,cabin:T.cabin})   // Google's own link is for 1 adult
-  :d.src==='tp'?(d.link||FLIGHT_SITES[0].url({from:d.origin,to:d.dest,dep:d.dep,ret:d.ret,adults:T.adults,children:T.children,cabin:T.cabin}))
   :d.src==='kiwi'?KIWI.book(d,T.adults,T.children)
   :RYANAIR.bookUrl({from:d.origin,to:d.dest,dep:d.dep,ret:d.ret,adults:T.adults,children:T.children});
 const dealShare=d=>SHARE.btn(SHARE.flight({from:d.origin,to:d.dest,dep:d.dep,ret:d.ret,pp:d.pp,cur:d.cur,url:dealBook(d)}));
 const stopTag=d=>{ const n=Math.max(d.stops||0,d.rstops||0);
   return (n?`<span class="stop-tag">${n} stop${n>1?'s':''}</span>`:'<span class="stop-tag direct">direct</span>')+
-    srcTag(d)+
-    (d.mixed?'<span class="fn" title="Out and back are two separate one-way tickets: book each leg on its own"> · 2 one-way tickets</span>':''); };
+    srcTag(d); };
 
-const srcTag=d=>d.src==='tp'?'<span class="fn" title="Recent price found on Aviasales; the final price may differ"> · recent price</span>'
-  :d.src==='google'?`<span class="fn" title="Live price on Google Flights${d.at?', checked at '+new Date(d.at).toTimeString().slice(0,5):''}, for these exact dates"> · live · Google</span>`
+const srcTag=d=>d.src==='google'?`<span class="fn" title="Live price on Google Flights${d.at?', checked at '+new Date(d.at).toTimeString().slice(0,5):''}, for these exact dates"> · live · Google</span>`
   :d.src==='kiwi'?'<span class="fn" title="Live price on Kiwi.com for 1 adult: one booking, no self-transfer"> · live · Kiwi.com</span>'
   :'<span class="fn"> · live</span>';
 /* the booking page for one day's fare a→b: Ryanair's own page, Kiwi's (for your travellers) or the source's link */
@@ -535,8 +523,7 @@ async function loadMulti(){
   catch(e){ if(mc.key!==key||signal.aborted) return; mc.err='Could not load flights. Check your internet connection and try again.'; }
   mc.loading=false; renderMulti();
 }
-const legBook=l=>l.src==='tp'?(l.link||FLIGHT_SITES[0].url({from:l.from,to:l.to,dep:l.dep.slice(0,10),ret:null,adults:T.adults,children:T.children,cabin:T.cabin}))
-  :RYANAIR.bookUrl({from:l.from,to:l.to,dep:l.dep.slice(0,10),ret:null,adults:T.adults,children:T.children});
+const legBook=l=>RYANAIR.bookUrl({from:l.from,to:l.to,dep:l.dep.slice(0,10),ret:null,adults:T.adults,children:T.children});
 const legLine=(l,i)=>`<div class="mc-leg"><span class="n">${i+1}</span><span>${H.alLogo(l.airline||H.carrier(l.flight))} ${H.nice(H.parse(l.dep.slice(0,10)))} ${H.time(l.dep)}</span>
   <b>${l.from} → ${l.to}</b><span class="p">${priceFmt(l.price)}</span>
   <a target="_blank" rel="noopener" title="Book this flight" href="${H.esc(legBook(l))}">Book ↗</a></div>`;
@@ -686,8 +673,7 @@ async function loadLegs(){
   catch(e){ if(mine.key!==key||signal.aborted) return; mine.err='Could not load flights. Check your internet connection and try again.'; }
   mine.loading=false; renderLegs();
 }
-const oneBook=(v,from,to)=>v.src==='tp'?(v.link||FLIGHT_SITES[0].url({from,to,dep:v.day,ret:null,adults:T.adults,children:T.children,cabin:T.cabin}))
-  :RYANAIR.bookUrl({from,to,dep:v.day,ret:null,adults:T.adults,children:T.children});
+const oneBook=(v,from,to)=>RYANAIR.bookUrl({from,to,dep:v.day,ret:null,adults:T.adults,children:T.children});
 /* links to the Buses and Trains pages for a gap between two flights */
 const groundLinks=(a,b,day)=>{ const cc=x=>(AP.byCode(x)||{}).cc||'', q=`?from=${encodeURIComponent(H.cityOf(a))}&to=${encodeURIComponent(H.cityOf(b))}&date=${day}&fc=${cc(a)}&tc=${cc(b)}`;   // the countries: "Venice" is not Venice, Florida
   return `<a href="bus.html${q}">🚌 Buses</a><a href="train.html${q}">🚆 Trains</a>`; };
@@ -735,8 +721,7 @@ async function loadMeet(){
   catch(e){ if(meet.key!==key||signal.aborted) return; meet.err='Could not load flights. Check your internet connection and try again.'; }
   meet.loading=false; renderMeet();
 }
-const meetBook=(v,from,to)=>v.src==='tp'?(v.link||FLIGHT_SITES[0].url({from,to,dep:v.day,ret:null,adults:1,children:0,cabin:T.cabin}))
-  :RYANAIR.bookUrl({from,to,dep:v.day,ret:null,adults:1,children:0});
+const meetBook=(v,from,to)=>RYANAIR.bookUrl({from,to,dep:v.day,ret:null,adults:1,children:0});
 /* who: 'a' (first home city) or 'b' (second); the badge shows the home city's first letter, or 1/2 when both start alike */
 const meetTag=who=>{ const p=meetParams(), a=H.cityOf(p.a)[0]||'1', b=H.cityOf(p.b||'')[0]||'2'; return a.toUpperCase()===b.toUpperCase()?(who==='a'?'1':'2'):(who==='a'?a:b).toUpperCase(); };
 const meetLeg=(who,v,from,to)=>`<div class="mc-leg"><span class="n"${who==='b'?' style="background:var(--good)"':''} title="${H.esc(H.cityOf(who==='b'?meetParams().b:meetParams().a))}">${meetTag(who)}</span>
@@ -1107,17 +1092,10 @@ document.addEventListener('DOMContentLoaded',()=>{
   visaMultiSelect($('#visaMs'),()=>render());
   renderAlMs([]);                                   // the Airlines menu shows before the first search too
   f.direct.addEventListener('change',submit);
-  TP.available().then(ok=>{ document.body.classList.toggle('tp-on',ok);
-    // every airline is live everywhere now (Kiwi.com answers the browser); only the Google Flights check of a date needs the server
-    const served=/^https?:$/.test(location.protocol);
-    $('#tpBanner').classList.add('hidden');
-    $('#srcNote').innerHTML=(ok
-      ?'✈️ <b>All airlines</b>: Ryanair and Kiwi.com prices are <b>live</b>; some other fares come from <b>recent Aviasales searches</b> and can change.'
-      :'✈️ <b>Live prices only.</b> Ryanair for every day around your dates, and <b>every other airline</b> (Pegasus, Wizz Air, easyJet, SunExpress, Lufthansa…) live from <b>Kiwi.com</b>: one booking, at most one stop, no self-transfer.'+
-        (served?' Open a date and Google Flights checks it too, for free.':' The live Google Flights check for a date works on the computer running <code>start.bat</code>.'))+
-      ' Always check the final price on the booking site.';
-    $('#calSrc').innerHTML='<span class="live-tag" style="background:var(--b-bg);color:var(--b-fg)">All airlines</span>';
-    if(ok){ any.key=''; live.key=''; cal.data={}; cal.loaded=new Set(); cal.failed=new Set(); render(); } });   // filtering only: no new search needed
+  // every airline is live everywhere (Kiwi.com answers the browser); only the Google Flights check of a date needs the server
+  $('#srcNote').innerHTML='✈️ <b>Live prices only.</b> Ryanair for every day around your dates, and <b>every other airline</b> (Pegasus, Wizz Air, easyJet, SunExpress, Lufthansa…) live from <b>Kiwi.com</b>: one booking, at most one stop, no self-transfer.'+
+    (liveServed()?' Open a date and Google Flights checks it too, for free.':' The live Google Flights check for a date works on the computer running <code>start.bat</code>.')+
+    ' Always check the final price on the booking site.';
   document.querySelectorAll('#calView button').forEach(b=>b.onclick=()=>{ cal.view=b.dataset.v; H.save('calView',cal.view);
     cal.outMonth=T.start.slice(0,7); cal.backMonth=T.end.slice(0,7); renderCal(); });
   // multi-city controls
