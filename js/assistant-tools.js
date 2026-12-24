@@ -126,7 +126,8 @@ async function runTool(name,input){
     const deals=[...best.values()].sort((a,b)=>a.pp-b.pp).slice(0,input.max_results||25).map(d=>({
       from:d.origin,to:d.dest,city:d.destCity,country:d.country,
       depart:d.outDep.replace('T',' ').slice(0,16),return:d.inDep?d.inDep.replace('T',' ').slice(0,16):null,
-      nights:d.inDep?H.diff(H.parse(d.outDep.slice(0,10)),H.parse(d.inDep.slice(0,10))):null,price_per_person:d.pp,currency:d.cur,airline:AIRLINES[H.alOf(d)]||H.alOf(d),stops:Math.max(d.stops||0,d.rstops||0),
+      nights:d.inDep?H.diff(H.parse(d.outDep.slice(0,10)),H.parse(d.inDep.slice(0,10))):null,price_per_person:d.pp,currency:d.cur,airline:[...new Set([H.alOf(d),d.inAirline].filter(Boolean))].map(c=>AIRLINES[c]||c).join(' + '),   // a mixed trip: both airlines
+      stops:Math.max(d.stops||0,d.rstops||0),
       price_type:d.src==='tp'?'cached price (may be sold out)':d.src==='kiwi'?'live Kiwi.com price (one booking)':'live Ryanair price',
       book:d.src==='tp'?d.link:d.src==='kiwi'?KIWI.book(d,T.adults||1,T.children||0):null,
       visa_turkish_passport:VISA.info(fromAny?d.origin:d.dest).label}));

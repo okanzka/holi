@@ -293,3 +293,15 @@ test('MCP route_calendar: each day has its price, airline and stops, from Ryanai
   if (d2.slice(0, 7) === d1.slice(0, 7)) assert.deepStrictEqual(JSON.parse(JSON.stringify(r.outbound[d2])), { price: 40, airline: 'easyJet', stops: 0 });
   assert.equal(f.kiwi[0].v.s.itinerary.outboundDepartureDate.end.slice(0, 7), d1.slice(0, 7), 'Kiwi asked to the end of the month');
 });
+
+test('MCP find_deals names both airlines of a mixed trip (Ryanair out, Eurowings back), not only the first', async () => {
+  const mixed = (name, v) => {
+    if (name.includes('OnePerCity')) return { __typename: 'OnePerCityItineraries', itineraries: [{ price: { amount: '134' }, source: { station: { code: 'NUE' } }, destination: { station: { code: 'PMI' } } }] };
+    const dep = v.s.itinerary.outboundDepartureDate.start.slice(0, 10), ret = v.s.itinerary.inboundDepartureDate.start.slice(0, 10);
+    return its([trip(134, leg(seg('FR', 'NUE', 'PMI', dep + 'T06:00:00')), leg({ ...seg('EW', 'PMI', 'NUE', ret + 'T19:00:00'), segment: { ...seg('EW', 'PMI', 'NUE', ret + 'T19:00:00').segment, carrier: { code: 'EW', name: 'Eurowings' } } }))]); };
+  const T = mcpTools(page(mixed));
+  const r = await T.run('find_deals', { from: 'NUE', depart_from: day(20), depart_to: day(20), return_from: day(27), return_to: day(27) });
+  const pmi = r.deals.find(d => d.to === 'PMI');
+  assert.equal(pmi.airline, 'Ryanair + Eurowings');
+  assert.equal(r.deals.find(d => d.to === 'BCN').airline, 'Ryanair');
+});
