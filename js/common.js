@@ -71,8 +71,10 @@ const H = {
   isDealMode(t){ return t.to==='ANY'||t.from==='ANY'||H.isCountry(t.to)||H.isCountry(t.from); },
   /* airline from a flight number ("FR7937" → FR); Ryanair fares without a number are FR */
   carrier(fn){ const m=String(fn||'').match(/^([A-Z0-9]{2})\s*\d/); return m?m[1]:'FR'; },
-  /* airline of a fare: its own code when the source gives one (a fare can come without a flight number) */
-  alOf(d){ return (d&&d.airline)||H.carrier(d&&d.outFlight); },
+  /* airline of a fare: its own code when the source gives one (a fare can come without a flight number).
+     Ryanair fares come without a number: FR. Another source's fare with neither (Kiwi's city list): null, not known yet */
+  alOf(d){ if(d&&d.airline) return d.airline; const m=String(d&&d.outFlight||'').match(/^([A-Z0-9]{2})\s*\d/);
+    return m?m[1]:d&&d.src&&d.src!=='ryanair'?null:'FR'; },
   /* Ryanair group fare (live Ryanair, or a Ryanair group flight resold by Kiwi.com) */
   RY:['FR','RK','AL','RR','OE'],
   isRyanair(d){ const ry=H.RY; return !d.src||d.src==='ryanair'||ry.includes(H.alOf(d))||ry.includes(d.inAirline); },
@@ -105,7 +107,9 @@ const H = {
   /* the fare to show for a day under the airline filter: the day's fare, or the other airline kept in .alt, or null */
   pickFare(v,{noRyanair,sel}={}){
     if(!v) return null;
-    const ok=x=>x&&!(noRyanair&&H.isRyanair(x))&&!(sel&&sel.size&&!sel.has(H.alOf(x)));
+    // an airline not known yet (a Kiwi.com fare not named yet) is no unticked airline: it stays
+    // ('-': nothing ticked, so nothing shows, an unknown airline neither)
+    const ok=x=>{ const a=x&&H.alOf(x); return x&&!(noRyanair&&H.isRyanair(x))&&!(sel&&sel.size&&(a==null?sel.has('-'):!sel.has(a))); };
     return ok(v)?v:ok(v.alt)?v.alt:null;
   },
   /* keep the cheapest fare per key in map m; when that is Ryanair, remember the cheapest other airline as .alt */
@@ -288,6 +292,9 @@ const NET = {
 /* ---------- Ryanair live fares (public fare-finder API, allows browser access) ---------- */
 const RYANAIR = {
   base:'https://services-api.ryanair.com/farfnd/v4',
+  /* the currency Ryanair answers in: it has no TRY prices and answers those in EUR (checked Dec 2026; the others as asked).
+     Kiwi is asked in the same one wherever their fares are compared or added up */
+  cur:c=>c==='TRY'?'EUR':c,
   async get(path,params,signal){
     const u=this.base+path+'?'+new URLSearchParams(params);
     const r=await NET.json(u,{signal}); if(!r.ok) throw new Error('Ryanair '+r.status); return r.data||{};
@@ -452,7 +459,9 @@ const SHARE={
   /* a multi-city trip: legs = [{from,to,dep,url}] */
   trip(t,year){
     const L=t.legs, day=l=>String(l.dep).slice(0,10), end=L[L.length-1];
-    return [`✈️ ${[this.city(L[0].from),...L.map((l,i)=>this.city(l.to)+(i===L.length-1&&l.to===L[0].from?'':this.flag(l.to)))].join(' → ')}`,
+    let head=this.city(L[0].from);   // a gap between two flights (my flights: Rome, then Milan) is a train or a bus
+    L.forEach((l,i)=>{ if(i&&l.from!==L[i-1].to) head+=' 🚆 '+this.city(l.from)+this.flag(l.from); head+=' → '+this.city(l.to)+(i===L.length-1&&l.to===L[0].from?'':this.flag(l.to)); });
+    return [`✈️ ${head}`,
       this.line(this.dates(day(L[0]),day(end),year),t.nights>0&&t.nights+' gece',t.pp>0&&'kişi başı '+this.money(t.pp,t.cur)),
       ...L.map(l=>`• ${this.dates(day(l),null,+day(l).slice(0,4))} · ${this.city(l.from)} → ${this.city(l.to)}${this.ok(l.url)?': '+l.url:''}`)].join('\n');
   },
@@ -468,8 +477,10 @@ const SHARE={
   },
   /* not wa.me: its redirect turns every emoji into � */
   wa(text){ return 'https://api.whatsapp.com/send?text='+encodeURIComponent(text); },
-  /* the button; a click anywhere on the page with data-share opens the menu, so redrawn cards need no wiring */
-  btn(text,label){ return `<button type="button" class="btn ghost sm${label?'':' share'}" data-share="${H.esc(text)}" title="Share on WhatsApp or copy" aria-haspopup="true"${label?'':' aria-label="Share"'}>🔗${label?' '+H.esc(label):''}</button>`; },
+  /* the button; a click anywhere on the page with data-share opens the menu, so redrawn cards need no wiring.
+     cal (optional, see CAL): the trip's flights and stays, so the menu can also add it to a calendar */
+  btn(text,label,cal){ const c=cal&&cal.events&&cal.events.length?` data-cal="${H.esc(JSON.stringify(cal))}"`:'';
+    return `<button type="button" class="btn ghost sm${label?'':' share'}" data-share="${H.esc(text)}"${c} title="${c?'Share, or add to your calendar':'Share on WhatsApp or copy'}" aria-haspopup="true"${label?'':' aria-label="Share"'}>🔗${label?' '+H.esc(label):''}</button>`; },
   async copy(text){
     try{ await navigator.clipboard.writeText(text); return true; }catch(e){}      // needs https or localhost
     const t=document.createElement('textarea'); t.value=text; t.readOnly=true; t.style.cssText='position:fixed;top:0;left:0;opacity:0;font-size:16px';
@@ -481,18 +492,153 @@ const SHARE={
   open(b){
     const text=b.dataset.share, p=document.createElement('div'); p.className='share-pop';
     const sheet=typeof navigator.share==='function'&&self===top;   // Streamlit's frame does not allow the sheet
-    p.innerHTML=`<a href="${H.esc(this.wa(text))}" target="_blank" rel="noopener">💬 WhatsApp</a><button type="button">📋 Copy</button>`+
-      (sheet?'<button type="button">📤 More apps</button>':'');
+    let cal=null; try{ cal=b.dataset.cal?JSON.parse(b.dataset.cal):null; }catch(e){}
+    p.innerHTML=`<a href="${H.esc(this.wa(text))}" target="_blank" rel="noopener">💬 WhatsApp</a><button type="button" data-k="copy">📋 Copy</button>`+
+      (sheet?'<button type="button" data-k="more">📤 More apps</button>':'')+
+      (cal?`<button type="button" data-k="ics">📅 Add to calendar</button><a data-k="gcal" href="${H.esc(CAL.google(cal))}" target="_blank" rel="noopener">📅 Google Calendar</a>`:'');
     document.body.appendChild(p); this._pop=p; this._by=b; b.setAttribute('aria-expanded','true');
     const r=b.getBoundingClientRect(), w=p.offsetWidth, h=p.offsetHeight, vw=document.documentElement.clientWidth;
     p.style.left=Math.max(8,Math.min(r.right-w,vw-w-8))+scrollX+'px';
     p.style.top=(r.bottom+6+h>innerHeight-8&&r.top-6-h>8?r.top-6-h:r.bottom+6)+scrollY+'px';
     p.querySelector('a').onclick=()=>setTimeout(()=>this.close());
     const copy=async()=>{ const ok=await this.copy(text); this.close(); if(b.isConnected) b.focus(); H.toast(ok?'Copied. Paste it anywhere 📋':'Could not copy. Use WhatsApp instead'); };
-    const [cp,more]=p.querySelectorAll('button'); cp.onclick=copy;
+    const cp=p.querySelector('[data-k="copy"]'), more=p.querySelector('[data-k="more"]'), ics=p.querySelector('[data-k="ics"]'), g=p.querySelector('[data-k="gcal"]');
+    cp.onclick=copy;
+    // the .ics file opens in the phone's or computer's calendar app (Apple, Outlook, Google)
+    if(ics) ics.onclick=()=>{ this.close(); if(b.isConnected) b.focus();
+      try{ CAL.file(cal); H.toast('Calendar file saved. Open it to add the trip 📅'); }catch(e){ H.toast('Could not make the calendar file. Try Google Calendar'); } };
+    if(g) g.onclick=()=>setTimeout(()=>this.close());
     // when the sheet fails, copy instead; a cancelled sheet does nothing
     if(more) more.onclick=()=>{ this.close(); navigator.share({text}).catch(e=>{ if(e.name!=='AbortError') copy(); }); };
     p.querySelector('a').focus({preventScroll:true});
+  },
+};
+/* ---------- Add to calendar: a trip as an .ics file (Apple, Outlook, Google) or a Google Calendar link ----------
+   cal = {title, events:[{kind:'flight',from,to,dep,arr,airline,flight,url} | {kind:'stay',code,city,name,ci,co,url}]}
+   dep/arr: the airports' own local times ('2027-01-02T10:00:00'), or only a date. The text is Turkish, like the share messages. */
+const CAL = {
+  /* one time zone per country, islands by where the airport is. Countries with several zones (the US, Russia…) are left out:
+     their flights keep the local clock time ("floating"), which is right once you are there */
+  TZ:{AD:'Europe/Andorra',AL:'Europe/Tirane',AM:'Asia/Yerevan',AT:'Europe/Vienna',AZ:'Asia/Baku',BA:'Europe/Sarajevo',BE:'Europe/Brussels',BG:'Europe/Sofia',
+    BY:'Europe/Minsk',CH:'Europe/Zurich',CY:'Asia/Nicosia',CZ:'Europe/Prague',DE:'Europe/Berlin',DK:'Europe/Copenhagen',EE:'Europe/Tallinn',ES:'Europe/Madrid',
+    FI:'Europe/Helsinki',FO:'Atlantic/Faroe',FR:'Europe/Paris',GB:'Europe/London',GE:'Asia/Tbilisi',GG:'Europe/Guernsey',GI:'Europe/Gibraltar',GR:'Europe/Athens',
+    HR:'Europe/Zagreb',HU:'Europe/Budapest',IE:'Europe/Dublin',IM:'Europe/Isle_of_Man',IS:'Atlantic/Reykjavik',IT:'Europe/Rome',JE:'Europe/Jersey',
+    LT:'Europe/Vilnius',LU:'Europe/Luxembourg',LV:'Europe/Riga',MC:'Europe/Monaco',MD:'Europe/Chisinau',ME:'Europe/Podgorica',MK:'Europe/Skopje',MT:'Europe/Malta',
+    NL:'Europe/Amsterdam',NO:'Europe/Oslo',PL:'Europe/Warsaw',PT:'Europe/Lisbon',RO:'Europe/Bucharest',RS:'Europe/Belgrade',SE:'Europe/Stockholm',SI:'Europe/Ljubljana',
+    SK:'Europe/Bratislava',TR:'Europe/Istanbul',UA:'Europe/Kiev',XK:'Europe/Belgrade',
+    MA:'Africa/Casablanca',DZ:'Africa/Algiers',TN:'Africa/Tunis',LY:'Africa/Tripoli',EG:'Africa/Cairo',IL:'Asia/Jerusalem',JO:'Asia/Amman',LB:'Asia/Beirut',
+    IQ:'Asia/Baghdad',IR:'Asia/Tehran',SA:'Asia/Riyadh',AE:'Asia/Dubai',QA:'Asia/Qatar',BH:'Asia/Bahrain',KW:'Asia/Kuwait',OM:'Asia/Muscat',
+    UZ:'Asia/Tashkent',IN:'Asia/Kolkata',PK:'Asia/Karachi',LK:'Asia/Colombo',MV:'Indian/Maldives',TH:'Asia/Bangkok',SG:'Asia/Singapore',MY:'Asia/Kuala_Lumpur',
+    VN:'Asia/Ho_Chi_Minh',PH:'Asia/Manila',JP:'Asia/Tokyo',KR:'Asia/Seoul',CN:'Asia/Shanghai',HK:'Asia/Hong_Kong',TW:'Asia/Taipei',
+    KG:'Asia/Bishkek',TJ:'Asia/Dushanbe',TM:'Asia/Ashgabat',SY:'Asia/Damascus',BD:'Asia/Dhaka',NP:'Asia/Kathmandu',CI:'Africa/Abidjan',
+    CV:'Atlantic/Cape_Verde',SN:'Africa/Dakar',GM:'Africa/Banjul',KE:'Africa/Nairobi',TZ:'Africa/Dar_es_Salaam',ET:'Africa/Addis_Ababa',ZA:'Africa/Johannesburg',
+    MU:'Indian/Mauritius',SC:'Indian/Mahe',NG:'Africa/Lagos',GH:'Africa/Accra',CU:'America/Havana',DO:'America/Santo_Domingo',JM:'America/Jamaica'},
+  tz(code){
+    const a=AP.byCode(code); if(!a) return null;
+    if(a.cc==='ES'&&a.lon<-12) return 'Atlantic/Canary';
+    if(a.cc==='PT'&&a.lon<-20) return 'Atlantic/Azores';
+    if(a.cc==='PT'&&a.lon<-14) return 'Atlantic/Madeira';
+    return this.TZ[a.cc]||null;
+  },
+  parts(s){ const m=String(s||'').match(/^(\d{4})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d)(?::(\d\d))?)?/);
+    return m&&{y:+m[1],mo:+m[2],d:+m[3],timed:m[4]!=null,h:+(m[4]||0),mi:+(m[5]||0),s:+(m[6]||0)}; },
+  _f:new Map(),
+  /* minutes the zone is ahead of UTC at that moment */
+  offset(tz,ms){
+    let f=this._f.get(tz);
+    if(!f) this._f.set(tz,f=new Intl.DateTimeFormat('en-US',{timeZone:tz,hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}));
+    const p={}; f.formatToParts(new Date(ms)).forEach(x=>{ p[x.type]=x.value; });
+    return Date.UTC(+p.year,p.month-1,+p.day,+p.hour%24,+p.minute,+p.second)-ms;
+  },
+  stamp:ms=>new Date(ms).toISOString().replace(/\.\d+/,'').replace(/[-:]/g,''),    // 20270102T090000Z
+  /* a local time in that zone → UTC */
+  utc(local,tz){
+    const p=this.parts(local), wall=Date.UTC(p.y,p.mo-1,p.d,p.h,p.mi,p.s);
+    let t=wall-this.offset(tz,wall); t=wall-this.offset(tz,t);           // twice: right next to a clock change too
+    return this.stamp(t);
+  },
+  floating(local){ const p=this.parts(local), z=n=>String(n).padStart(2,'0'); return `${p.y}${z(p.mo)}${z(p.d)}T${z(p.h)}${z(p.mi)}${z(p.s)}`; },
+  at(local,code){ const tz=this.tz(code); return tz?this.utc(local,tz):this.floating(local); },
+  date:s=>String(s).slice(0,10).replace(/-/g,''),
+  after:s=>H.fmt(H.add(H.parse(String(s).slice(0,10)),1)).replace(/-/g,''),
+  plus2h(local){ const p=this.parts(local), d=new Date(Date.UTC(p.y,p.mo-1,p.d,p.h+2,p.mi,p.s)); return d.toISOString().slice(0,19); },
+  esc:s=>String(s??'').replace(/\\/g,'\\\\').replace(/[,;]/g,m=>'\\'+m).replace(/\r?\n/g,'\\n'),
+  /* RFC 5545: at most 75 bytes a line, a longer one goes on in lines that start with a space */
+  fold(line){
+    const out=[]; let cur='', n=0;
+    for(const ch of line){ const c=ch.codePointAt(0), b=c<0x80?1:c<0x800?2:c<0x10000?3:4;
+      if(n+b>(out.length?74:75)){ out.push(cur); cur=''; n=0; } cur+=ch; n+=b; }
+    out.push(cur); return out.join('\r\n ');
+  },
+  uid(e){ let h=0; for(const ch of JSON.stringify([e.kind,e.from,e.to,e.dep,e.city,e.ci,e.co])) h=(h*31+ch.charCodeAt(0))>>>0; return h.toString(36)+'@heybe'; },
+  hm:s=>String(s).slice(11,16),
+  nice:s=>H.parse(String(s).slice(0,10)).toLocaleDateString('tr-TR',{day:'numeric',month:'long'}),
+  city(e){ return e.code?SHARE.city(e.code):e.city||''; },
+  title(e){ return e.kind==='stay'?`🏨 ${e.name||'Konaklama'} · ${this.city(e)}`:`✈️ ${SHARE.city(e.from)} → ${SHARE.city(e.to)}${e.flight?' · '+e.flight:''}`; },
+  detail(e){
+    if(e.kind==='stay') return `🏨 ${this.nice(e.ci)} – ${this.nice(e.co)} · ${e.name?e.name+', ':''}${this.city(e)}`;
+    const t=this.parts(e.dep).timed?`, ${this.hm(e.dep)}${e.arr?' → '+this.hm(e.arr):''}`:'';
+    return `✈️ ${this.nice(e.dep)}${t} · ${SHARE.city(e.from)} → ${SHARE.city(e.to)}${e.flight?' · '+e.flight:''}`;
+  },
+  /* the whole trip, first day to last */
+  span(cal){ const d=cal.events.flatMap(e=>e.kind==='stay'?[e.ci,e.co]:[e.dep,e.arr]).filter(Boolean).map(s=>String(s).slice(0,10)).sort(); return [d[0],d[d.length-1]]; },
+  ics(cal,now=this.stamp(Date.now())){
+    const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Heybe//Trip//EN','CALSCALE:GREGORIAN','METHOD:PUBLISH','X-WR-CALNAME:'+this.esc(cal.title)];
+    const add=(e,start,end,summary,desc,where)=>{ L.push('BEGIN:VEVENT','UID:'+this.uid(e),'DTSTAMP:'+now,start,end,'SUMMARY:'+this.esc(summary));
+      if(where) L.push('LOCATION:'+this.esc(where));
+      if(desc) L.push('DESCRIPTION:'+this.esc(desc));
+      if(e.url&&/^https?:\/\//.test(e.url)) L.push('URL:'+e.url);
+      L.push('END:VEVENT'); };
+    const fl=cal.events.filter(e=>e.kind==='flight');
+    cal.events.forEach(e=>{
+      if(e.kind==='stay') return add(e,'DTSTART;VALUE=DATE:'+this.date(e.ci),'DTEND;VALUE=DATE:'+this.date(e.co),this.title(e),[e.url&&'Rezervasyon: '+e.url,'Heybe ile planlandı'].filter(Boolean).join('\n'),this.city(e));
+      const a=AP.byCode(e.from), timed=this.parts(e.dep).timed;
+      const desc=[`${SHARE.city(e.from)} (${e.from})${timed?' '+this.hm(e.dep):''} → ${SHARE.city(e.to)} (${e.to})${e.arr?' '+this.hm(e.arr):''}, yerel saatle`+(timed&&!e.arr?' (varış saati bilinmiyor)':''),
+        e.airline&&(AIRLINES[e.airline]||e.airline),e.url&&'Rezervasyon: '+e.url,'Heybe ile planlandı'].filter(Boolean).join('\n');
+      if(!timed) return add(e,'DTSTART;VALUE=DATE:'+this.date(e.dep),'DTEND;VALUE=DATE:'+this.after(e.dep),this.title(e),desc,a&&`${a.name} (${e.from})`);
+      // both ends in UTC when both airports have a zone; else both on the local clock (RFC 5545: never one of each), the end never before the start
+      const zf=this.tz(e.from), zt=this.tz(e.to), arr=e.arr&&this.parts(e.arr).timed?e.arr:null;
+      let s, t;
+      if(zf&&(zt||!arr)){ s=this.utc(e.dep,zf); t=arr?this.utc(arr,zt):this.utc(this.plus2h(e.dep),zf); }
+      else { s=this.floating(e.dep); t=this.floating(arr||this.plus2h(e.dep)); }
+      if(t<=s) t=zf&&(zt||!arr)?this.utc(this.plus2h(e.dep),zf):this.floating(this.plus2h(e.dep));
+      add(e,'DTSTART:'+s,'DTEND:'+t,this.title(e),desc,a&&`${a.name} (${e.from})`);
+    });
+    // flights only: one all-day event for the whole trip, so the days away show at a glance (its UID has the route: two trips on the same days are two events)
+    if(fl.length>1&&!cal.events.some(e=>e.kind==='stay')){ const [s,t]=this.span(cal);
+      if(s!==t) add({kind:'trip',from:fl[0].from,to:fl.map(f=>f.to+String(f.dep).slice(0,10)).join(),dep:s,co:t},'DTSTART;VALUE=DATE:'+this.date(s),'DTEND;VALUE=DATE:'+this.after(t),'🧳 '+cal.title,cal.events.map(e=>this.detail(e)).join('\n'),''); }
+    L.push('END:VCALENDAR');
+    return L.map(l=>this.fold(l)).join('\r\n')+'\r\n';
+  },
+  /* Google takes one event a link: the whole trip, every flight and stay in its details */
+  google(cal){
+    const [s,t]=this.span(cal);
+    const q=new URLSearchParams({action:'TEMPLATE',text:cal.title,dates:this.date(s)+'/'+this.after(t),details:cal.events.map(e=>this.detail(e)).join('\n')+'\n\nHeybe ile planlandı'});
+    return 'https://calendar.google.com/calendar/render?'+q.toString();
+  },
+  /* a cal from flights [{from,to,dep,arr,airline,flight,url}] and stays [{code,city,name,ci,co,url}], in time order; the title is the route.
+     Empty fields are left out (the cal rides along in the page). null when there is nothing to add */
+  make(flights=[],stays=[]){
+    const pick=(o,keys)=>{ const r={}; keys.forEach(k=>{ if(o[k]!=null&&o[k]!=='') r[k]=o[k]; }); return r; };
+    const F=flights.filter(f=>f&&f.from&&f.to&&this.parts(f.dep)).map(f=>({kind:'flight',...pick(f,['from','to','dep','arr','airline','flight','url'])}));
+    const S=stays.filter(s=>s&&(s.code||s.city)&&this.parts(s.ci)&&this.parts(s.co)&&s.co>s.ci).map(s=>({kind:'stay',...pick(s,['code','city','name','ci','co','url'])}));
+    if(!F.length&&!S.length) return null;
+    const key=e=>e.kind==='stay'?e.ci+'T99':String(e.dep);
+    F.sort((a,b)=>key(a)<key(b)?-1:key(a)>key(b)?1:0);
+    let title=F.length?SHARE.city(F[0].from):S.map(s=>this.city(s)).join(' → ');
+    F.forEach((f,i)=>{ if(i&&f.from!==F[i-1].to) title+=' 🚆 '+SHARE.city(f.from); title+=' → '+SHARE.city(f.to); });
+    return {title,events:[...F,...S].sort((a,b)=>key(a)<key(b)?-1:key(a)>key(b)?1:0)};
+  },
+  fileName(cal){
+    const f=cal.events.find(e=>e.kind==='flight'), s=cal.events.find(e=>e.kind==='stay');
+    const n=f?`${f.from}-${f.to}-${String(f.dep).slice(0,10)}`:s?`${s.city}-${s.ci}`:'trip';
+    return 'heybe-'+n.replace(/[^\w-]+/g,'_')+'.ics';
+  },
+  /* the file: the phone or computer opens it with its calendar app */
+  file(cal){
+    const u=URL.createObjectURL(new Blob([this.ics(cal)],{type:'text/calendar;charset=utf-8'})), a=document.createElement('a');
+    a.href=u; a.download=this.fileName(cal); a.rel='noopener'; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(u),60e3);
   },
 };
 document.addEventListener('click',e=>{
@@ -603,17 +749,45 @@ function segThumbs(){
 }
 document.addEventListener('DOMContentLoaded',()=>{ decorateHero(); segThumbs(); document.querySelectorAll('input[data-ac]').forEach(attachAutocomplete); });
 
-/* direct flights for multi-city: live Ryanair, the cheapest fare per destination.
-   noRy ("Without Ryanair"): no other source has direct fares for every leg, so nothing is asked. */
+/* direct flights for multi-city, meet up and my flights, live: Ryanair, and every other airline from Kiwi.com, asked without
+   the Ryanair group so the two never overlap. noRy ("Without Ryanair"): Kiwi only. Kiwi is asked in the currency Ryanair
+   answers in (TRY: EUR), so a trip never adds up two currencies. */
 const MLEGS = {
+  /* the cheapest fare to every city in the window. Ryanair and Kiwi on the same day: the cheaper one, the other as .alt
+     (so "Without Ryanair" can swap it without moving a date); on other days both stay, as two options */
+  /* o.skipRy: Ryanair is not asked here (a city it does not fly from), but Kiwi keeps Ryanair's currency, unlike noRy.
+     The list carries: partial (one source failed: not every city is in it), ryFailed, ryDests (Ryanair's cities, when it answered) */
   async oneWays(o){
-    if(o.noRy) return [];
+    const askRy=!o.noRy&&!o.skipRy, errs=[], soft=(p,k)=>p.catch(e=>{ if(/cancelled/.test(e&&e.message)) throw e; errs.push([k,e]); return []; });
+    const [ry,kw]=await Promise.all([
+      askRy?soft(RYANAIR.oneWays(o),'ry'):[],
+      soft(KIWI.cities({from:o.from,outFrom:o.outFrom,outTo:o.outTo,currency:o.noRy?o.currency:RYANAIR.cur(o.currency),direct:true,exclude:H.RY,signal:o.signal}),'kiwi')]);
+    if(errs.length&&(!askRy||errs.length>1)) throw errs[0][1];   // every source asked failed: an error, not "no flights"
+    const cheapest=(l,src)=>{ const m=new Map(); l.forEach(x=>{ const c=m.get(x.dest); if(!c||x.pp<c.pp) m.set(x.dest,x); }); return [...m.values()].map(x=>({...x,src,airline:src==='ryanair'?H.carrier(x.outFlight):x.airline})); };
     const best=new Map();
-    (await RYANAIR.oneWays(o)).forEach(x=>{ const c=best.get(x.dest); if(!c||x.pp<c.pp) best.set(x.dest,{...x,src:'ryanair',airline:H.carrier(x.outFlight)}); });
-    return [...best.values()];
+    [...cheapest(ry,'ryanair'),...cheapest(kw,'kiwi')].forEach(x=>H.keepBest(best,x.dest+'|'+String(x.outDep).slice(0,10),x));   // Ryanair first: it wins a tie
+    const out=[...best.values()];
+    out.partial=errs.length>0; out.ryFailed=errs.some(x=>x[0]==='ry'); if(askRy&&!out.ryFailed) out.ryDests=new Set(ry.map(x=>x.dest));
+    return out;
   },
-  async perDay(from,to,months,currency,signal,noRy){
-    return noRy?{}:FARES.perDay(from,to,months,currency,true,signal);
+  /* {YYYY-MM-DD: fare} a→b. win = [first,last] day Kiwi is asked for (default: the months) */
+  /* skipRy: Ryanair does not fly a→b, so it is not asked (Kiwi keeps Ryanair's currency) */
+  async perDay(from,to,months,currency,signal,noRy,win,skipRy){
+    const last=m=>{ const d=H.parse(m); return H.fmt(new Date(d.getFullYear(),d.getMonth()+1,0)); };
+    const w=win||[months[0],last(months[months.length-1])];
+    return FARES.perDay(from,to,months,currency,true,signal,{kiwi:w,exclude:H.RY,noRy,skipRy:!!skipRy,chunk:31});
+  },
+  /* a one-way fare as a day's fare (the last flight to Anywhere), with its destination */
+  day:x=>({price:x.pp,cur:x.cur,dep:x.outDep,arr:x.outArr,flight:x.outFlight||null,airline:H.alOf(x),alName:x.alName||'',src:x.src||'ryanair',link:x.link||null,at:x.at||null,to:x.dest}),
+  /* Kiwi's city list names no airline: for the legs of the first n trips, one search of that day names it and gives the booking link */
+  async fill(its,signal,n=15){
+    const todo=new Map();
+    its.slice(0,n).forEach(it=>it.legs.forEach(l=>[l,l.alt].forEach(x=>{ if(!x||x.src!=='kiwi'||x.airline) return;
+      const k=[x.from,x.to,String(x.dep).slice(0,10),x.cur||'EUR'].join('|'); if(!todo.has(k)) todo.set(k,[]); todo.get(k).push(x); })));
+    await pool([...todo],4,async([k,ls])=>{ const [from,to,day,cur]=k.split('|');
+      const t=await KIWI.trips({from,to,outFrom:day,outTo:day,currency:cur,direct:true,exclude:H.RY,limit:10,signal});
+      // only the same flight: another one that day has its own time, price and link (no match: the leg books through Kiwi's search)
+      ls.forEach(l=>{ const m=t.find(x=>x.outDep===l.dep); if(m) Object.assign(l,{airline:m.airline,alName:m.alName,flight:m.outFlight,link:m.link,at:m.at}); }); },signal);
   },
 };
 
@@ -623,6 +797,30 @@ async function pool(items,n,fn,signal){ const q=[...items], out=[];
   await Promise.all(Array.from({length:n},async()=>{ while(q.length&&!(signal&&signal.aborted)){ const it=q.shift(); try{ out.push(await fn(it)); }catch(e){} } }));
   NET.check(signal); return out; }
 const MULTI = {
+  /* an itinerary leg from a one-way fare (MLEGS.oneWays), or from a day's fare (MLEGS.perDay; p.to, B = Anywhere, wins over b).
+     Kiwi's booking link, airline name and currency come along; an airline Kiwi has not named yet stays null */
+  leg(d){ return {from:d.origin,to:d.dest,city:d.destCity,country:d.country,dep:d.outDep,arr:d.outArr,price:d.pp,cur:d.cur,flight:d.outFlight||null,airline:H.alOf(d),
+    alName:d.alName||'',src:d.src||'ryanair',link:d.link||null,at:d.at||null,alt:d.alt?MULTI.leg({...d.alt,alt:null}):null}; },
+  legP(a,b,p){ const to=p.to||b; return {from:a,to,city:H.cityOf(to),country:'',dep:p.dep,arr:p.arr,price:p.price,cur:p.cur,flight:p.flight||p.outFlight||null,airline:H.alOf(p),
+    alName:p.alName||'',src:p.src||'ryanair',link:p.link||null,at:p.at||null,alt:p.alt?MULTI.legP(a,b,{...p.alt,alt:null}):null}; },
+  /* the fares of the n cheapest cities in a list (every fare of those cities: Ryanair and Kiwi can both fly there, on other days).
+     Kiwi lists far more cities than Ryanair: every step keeps the cheapest, so the request count stays sane */
+  cheapestCities(l,n,must=()=>false){ const best=new Map(); l.forEach(x=>{ const c=best.get(x.dest); if(c==null||x.pp<c) best.set(x.dest,x.pp); });
+    const keep=new Set([...best].sort((a,b)=>a[1]-b[1]).slice(0,n).map(x=>x[0])); return l.filter(x=>keep.has(x.dest)||must(x.dest)); },   // must: a city the user has to visit always stays
+  /* the flights on from every city of `fares` (win(fare) = [first,last] day or null): one request a city and window. Not one wider window
+     for all of a city's fares: each source lists only the cheapest day per city of a window, which can fall outside a fare's own days.
+     ask(city,[first,last]) makes the request. [{a: fare, opts: flights on}] */
+  async onward(fares,win,ask,signal){
+    const by=new Map(); fares.forEach(a=>{ const w=win(a); if(!w) return; const k=a.dest+'|'+w.join(), c=by.get(k)||[]; c.push([a,w]); by.set(k,c); });
+    const got={}; await pool([...by],6,async([k,l])=>{ got[k]=await ask(l[0][0].dest,l[0][1]); },signal);
+    return [...by].flatMap(([k,l])=>l.map(([a])=>({a,opts:got[k]||[]})));
+  },
+  /* the airports Ryanair flies to, as far as this search has seen (every flight list out of a city asks Ryanair too, and the end
+     airport's list names the cities Ryanair flies home from). Daily fares home from a city it never named (an easyJet or Wizz
+     city) do not ask Ryanair; after a failed Ryanair answer, every city is asked */
+  ryTrack(){ const seen=new Set(); let unknown=false;
+    return { add(r){ if(r&&r.ryFailed) unknown=true; else if(r&&r.ryDests) r.ryDests.forEach(c=>seen.add(c)); return r; },
+      skip(c){ return !unknown&&!seen.has(c); } }; },
   /* START → stop(s) → END, every leg a direct flight (any airline), live fares.
      opts: {from, to (end airport, default = from), stops (1, 2 or 3, default 2), outFrom, outTo, latest, minN, maxN, currency, must}
      dates YYYY-MM-DD. must: optional airport code or "C:XX" country that one of the stops has to be in. */
@@ -635,25 +833,28 @@ const MULTI = {
     const [endNetList,leg1]=await Promise.all([
       MLEGS.oneWays({from:end,outFrom,outTo:o.latest,currency:o.currency,signal:o.signal,noRy:o.noRy}),      // route map of the END airport
       MLEGS.oneWays({from:o.from,outFrom,outTo:o.outTo,currency:o.currency,signal:o.signal,noRy:o.noRy})]);  // cheapest first leg per city
-    const endNet=new Set(endNetList.map(d=>d.dest));   // cities with a direct flight to the end airport
+    // cities with a direct flight to the end airport; null = not known (a source failed), then nothing is left out for it
+    const endNet=endNetList.partial?null:new Set(endNetList.map(d=>d.dest)), onEnd=c=>!endNet||endNet.has(c);
+    const ry=MULTI.ryTrack(); ry.add(leg1); ry.add(endNetList);
+    const backTo=c=>MLEGS.perDay(c,end,months,o.currency,o.signal,o.noRy,pdWin,ry.skip(c));   // daily fares c → END
+    const onFrom=(c,w)=>MLEGS.oneWays({from:c,outFrom:w[0],outTo:w[1],currency:o.currency,signal:o.signal,noRy:o.noRy}).then(r=>ry.add(r));
     const ccOf=c=>{ const a=AP.byCode(c); return a?a.cc:''; };
     const match=c=>H.isCountry(o.must)?ccOf(c)===o.must.slice(2):c===o.must;
     const months=[]; { let d=H.parse(outFrom); d.setDate(1); while(d<=H.parse(o.latest)){ months.push(H.fmt(d)); d=new Date(d.getFullYear(),d.getMonth()+1,1); } }
     // cheapest flight home from `city`, leaving `minN..maxN` days after `day`
     const bestHome=(prices,day)=>H.homeFare(prices,day,minN,maxN,o.latest);
-    const lastLeg=(c,b)=>({from:c,to:end,city:H.cityOf(end),country:'',dep:b.dep,arr:b.arr,price:b.price,flight:b.flight||null,airline:b.airline||'FR',src:b.src||'ryanair',alt:b.alt?lastLeg(c,{...b.alt,alt:null}):null});
-    const leg=d=>({from:d.origin,to:d.dest,city:d.destCity,country:d.country,dep:d.outDep,arr:d.outArr,price:d.pp,flight:d.outFlight,airline:H.alOf(d),src:d.src||'ryanair',alt:d.alt?leg(d.alt):null});
+    const leg=MULTI.leg, lastLeg=(c,b)=>MULTI.legP(c,end,b), pdWin=[outFrom,o.latest];   // Kiwi's daily fares: only the days of the trip
     const res=[];
 
     if(stops===1){
-      const As=leg1.filter(a=>a.dest!==end&&endNet.has(a.dest)&&(!o.must||match(a.dest)));
-      progress(`Checking flights on to ${end} from ${As.length} cities…`);
-      const back={}; await pool(As,6,async a=>{ back[a.dest]=await MLEGS.perDay(a.dest,end,months,o.currency,o.signal,o.noRy); },o.signal);
+      const As=MULTI.cheapestCities(leg1.filter(a=>a.dest!==end&&onEnd(a.dest)&&(!o.must||match(a.dest))),40), cities=[...new Set(As.map(a=>a.dest))];
+      progress(`Checking flights on to ${end} from ${cities.length} cities…`);
+      const back={}; await pool(cities,6,async c=>{ back[c]=await backTo(c); },o.signal);
       As.forEach(a=>{ const b=bestHome(back[a.dest]||{},H.parse(a.outDep.slice(0,10))); if(!b) return;
         res.push({legs:[leg(a),lastLeg(a.dest,b)],stops:[a.destCity],nights:[H.diff(H.parse(a.outDep.slice(0,10)),H.parse(b.day))],
           total:a.pp+b.price,cur:a.cur,start:a.outDep.slice(0,10),end:b.day}); });
       res.sort((x,y)=>x.total-y.total);
-      return {itineraries:res,checked:{first_stops:As.length,second_stops:0}};
+      return {itineraries:res,checked:{first_stops:cities.length,second_stops:0}};
     }
 
     if(stops===3){
@@ -665,18 +866,22 @@ const MULTI = {
       const As=leg1.filter(a=>a.dest!==end).sort((x,y)=>x.pp-y.pp).slice(0,15);
       progress(`Checking onward flights from ${As.length} cities…`);
       const ab=(await pool(As,6,async a=>{ const w=win([a.outDep]); if(!w) return [];
-        const r=await MLEGS.oneWays({from:a.dest,outFrom:w[0],outTo:w[1],currency:o.currency,signal:o.signal,noRy:o.noRy});
+        const r=await onFrom(a.dest,w);
         return r.filter(b=>b.dest!==end&&b.dest!==o.from&&b.dest!==a.dest&&fits(a.outDep,b.outDep)).sort((x,y)=>x.pp-y.pp).slice(0,6).map(b=>({a,b}));
       },o.signal)).flat();
       const byB={}; ab.forEach(p=>(byB[p.b.dest]=byB[p.b.dest]||[]).push(p.b.outDep));
       const Bs=Object.keys(byB).slice(0,40);
       progress(`Checking a third city from ${Bs.length} cities…`);
       const cOpts={}; await pool(Bs,6,async b=>{ const w=win(byB[b]); if(!w) return;
-        const r=await MLEGS.oneWays({from:b,outFrom:w[0],outTo:w[1],currency:o.currency,signal:o.signal,noRy:o.noRy});
-        cOpts[b]=r.filter(c=>c.dest!==end&&c.dest!==o.from&&c.dest!==b&&endNet.has(c.dest)); },o.signal);
-      const Cs=[...new Set(Object.values(cOpts).flat().map(c=>c.dest))];
+        const r=await onFrom(b,w);
+        cOpts[b]=r.filter(c=>c.dest!==end&&c.dest!==o.from&&c.dest!==b&&onEnd(c.dest)); },o.signal);
+      // at most 40 third cities: the ones of the cheapest A → B → C, and a city you must visit
+      const cBest=new Map(); ab.forEach(({a,b})=>(cOpts[b.dest]||[]).forEach(c=>{ if(c.dest===a.dest||!fits(b.outDep,c.outDep)) return;
+        if(o.must&&!match(a.dest)&&!match(b.dest)&&!match(c.dest)) return;
+        const v=a.pp+b.pp+c.pp, x=cBest.get(c.dest); if(x==null||v<x) cBest.set(c.dest,v); }));
+      const Cs=[...cBest].sort((x,y)=>x[1]-y[1]).map(x=>x[0]).filter((c,i)=>i<40||o.must&&match(c));
       progress(`Checking flights on to ${end} from ${Cs.length} cities…`);
-      const back={}; await pool(Cs,6,async c=>{ back[c]=await MLEGS.perDay(c,end,months,o.currency,o.signal,o.noRy); },o.signal);
+      const back={}; await pool(Cs,6,async c=>{ back[c]=await backTo(c); },o.signal);
       ab.forEach(({a,b})=>(cOpts[b.dest]||[]).forEach(c=>{
         if(c.dest===a.dest||!fits(b.outDep,c.outDep)) return;
         if(o.must&&!match(a.dest)&&!match(b.dest)&&!match(c.dest)) return;
@@ -689,25 +894,25 @@ const MULTI = {
       return {itineraries:res,checked:{first_stops:As.length,second_stops:Bs.length,third_stops:Cs.length}};
     }
 
-    progress(`Checking onward flights from ${leg1.length} cities…`);
-    const leg2=(await pool(leg1.filter(a=>a.dest!==end),6,async a=>{
-      const d1=H.parse(a.outDep.slice(0,10)), f=H.add(d1,minN), to=H.add(d1,maxN), lim=H.add(H.parse(o.latest),-minN);
-      const last=to<lim?to:lim; if(f>last) return {a,opts:[]};
-      const r=await MLEGS.oneWays({from:a.dest,outFrom:H.fmt(f),outTo:H.fmt(last),currency:o.currency,signal:o.signal,noRy:o.noRy});
-      return {a,opts:r.filter(b=>b.dest!==end&&b.dest!==o.from&&b.dest!==a.dest&&endNet.has(b.dest))};
-    },o.signal));
-    const Bs=[...new Set(leg2.flatMap(x=>x.opts.map(b=>b.dest)))];
+    // HOME → A → B → END: the 25 cheapest A (one request each), then at most 40 different B, the ones of the cheapest pairs
+    const As=MULTI.cheapestCities(leg1.filter(a=>a.dest!==end),25,c=>!!o.must&&match(c)), nA=new Set(As.map(a=>a.dest)).size;
+    progress(`Checking onward flights from ${nA} cities…`);
+    const leg2=await MULTI.onward(As,a=>{ const d1=H.parse(a.outDep.slice(0,10)), f=H.add(d1,minN), to=H.add(d1,maxN), lim=H.add(H.parse(o.latest),-minN), last=to<lim?to:lim;
+      return f>last?null:[H.fmt(f),H.fmt(last)]; },onFrom,o.signal);
+    leg2.forEach(x=>{ x.opts=x.opts.filter(b=>b.dest!==end&&b.dest!==o.from&&b.dest!==x.a.dest&&onEnd(b.dest)&&(!o.must||match(x.a.dest)||match(b.dest))); });
+    const bBest=new Map(); leg2.forEach(({a,opts})=>opts.forEach(b=>{ const s=a.pp+b.pp, c=bBest.get(b.dest); if(c==null||s<c) bBest.set(b.dest,s); }));
+    const Bs=[...bBest].sort((x,y)=>x[1]-y[1]).map(x=>x[0]).filter((b,i)=>i<40||o.must&&match(b)), inB=new Set(Bs);
     progress(`Checking flights on to ${end} from ${Bs.length} cities…`);
-    const back={}; await pool(Bs,6,async b=>{ back[b]=await MLEGS.perDay(b,end,months,o.currency,o.signal,o.noRy); },o.signal);
+    const back={}; await pool(Bs,6,async b=>{ back[b]=await backTo(b); },o.signal);
     leg2.forEach(({a,opts})=>opts.forEach(b=>{
-      if(o.must&&!match(a.dest)&&!match(b.dest)) return;
+      if(!inB.has(b.dest)||o.must&&!match(a.dest)&&!match(b.dest)) return;
       const d2=H.parse(b.outDep.slice(0,10)), h=bestHome(back[b.dest]||{},d2); if(!h) return;
       res.push({legs:[leg(a),leg(b),lastLeg(b.dest,h)],stops:[a.destCity,b.destCity],
         nights:[H.diff(H.parse(a.outDep.slice(0,10)),d2),H.diff(d2,H.parse(h.day))],
         total:a.pp+b.pp+h.price,cur:a.cur,start:a.outDep.slice(0,10),end:h.day});
     }));
     res.sort((x,y)=>x.total-y.total);
-    return {itineraries:res,checked:{first_stops:leg1.length,second_stops:Bs.length}};
+    return {itineraries:res,checked:{first_stops:nA,second_stops:Bs.length}};
   },
 };
 
@@ -727,9 +932,7 @@ MULTI.viaLoop = async function(o,progress=()=>{}){
   const win=(day)=>{ const f=H.add(day,minN), to=H.add(day,maxN), lim=H.parse(o.latest); return f>lim?null:[H.fmt(f),H.fmt(to<lim?to:lim)]; };
   const pick=(prices,day,last)=>{ let best=null; for(let n=minN;n<=maxN;n++){ const ds=H.fmt(H.add(day,n)); if(ds>last) break;
       const p=prices[ds]; if(p&&(!best||p.price<best.price)) best={...p,day:ds}; } return best; };
-  const leg=d=>({from:d.origin,to:d.dest,city:d.destCity,country:d.country,dep:d.outDep,arr:d.outArr,price:d.pp,flight:d.outFlight,airline:H.alOf(d),src:d.src||'ryanair',alt:d.alt?leg(d.alt):null});
-  // p.to (B = Anywhere) wins over b
-  const legP=(a,b,p)=>{ const to=p.to||b; return {from:a,to,city:H.cityOf(to),country:'',dep:p.dep,arr:p.arr,price:p.price,flight:p.flight||null,airline:p.airline||'FR',src:p.src||'ryanair',alt:p.alt?legP(a,b,{...p.alt,alt:null}):null}; };
+  const leg=MULTI.leg, legP=MULTI.legP;
   // with Anywhere many cities qualify: keep the cheapest few per step so the request count stays sane
   const top=(l,n)=>anyLast?[...l].sort((x,y)=>x.pp-y.pp).slice(0,n):l;
 
@@ -738,15 +941,18 @@ MULTI.viaLoop = async function(o,progress=()=>{}){
     anyEnd?null:MLEGS.oneWays({from:end,outFrom,outTo:o.latest,currency:o.currency,signal:o.signal,noRy:o.noRy}),
     MLEGS.oneWays({from:o.from,outFrom,outTo:o.outTo,currency:o.currency,signal:o.signal,noRy:o.noRy})]);
   // last-stop airports: must have a direct flight to the end (routes from it, read the other way)
-  const homeSet=homeNet&&new Set(homeNet.map(d=>d.dest));
+  const homeSet=homeNet&&!homeNet.partial&&new Set(homeNet.map(d=>d.dest));   // a source failed: not known, nothing left out
+  const ry=MULTI.ryTrack(); ry.add(leg1); ry.add(homeNet);
+  const onFrom=(c,w)=>MLEGS.oneWays({from:c,outFrom:w[0],outTo:w[1],currency:o.currency,signal:o.signal,noRy:o.noRy}).then(r=>ry.add(r));
   const fixedLast=!anyLast&&!H.isCountry(o.last);
   const isLast=c=>c!==o.from&&c!==end&&(anyLast||(H.isCountry(o.last)?ccOf(c)===o.last.slice(2):c===o.last))&&(fixedLast||!homeSet||homeSet.has(c));
   const noneNote={itineraries:[],checked:{},note:`No direct flight ${anyLast?'':'from '+H.cityOf(o.last)+' '}${end===o.from?'back ':''}to ${endName} in these dates.`};
   // the last flight's fares per day: to the end, or (B = Anywhere) the cheapest flight from e on to any other place
-  const lastFares=async(e,from)=>{ if(!anyEnd) return MLEGS.perDay(e,end,months,o.currency,o.signal,o.noRy);
-    const r=await MLEGS.oneWays({from:e,outFrom:from&&from>outFrom?from:outFrom,outTo:o.latest,currency:o.currency,signal:o.signal,noRy:o.noRy});
+  // the last stop the user typed is always asked Ryanair; one found from fares only where Ryanair has named it
+  const lastFares=async(e,from)=>{ if(!anyEnd) return MLEGS.perDay(e,end,months,o.currency,o.signal,o.noRy,[from&&from>outFrom?from:outFrom,o.latest],e!==o.last&&ry.skip(e));
+    const r=await onFrom(e,[from&&from>outFrom?from:outFrom,o.latest]);
     const days={}; r.filter(x=>x.dest!==o.from&&x.dest!==e).forEach(x=>{ const d=String(x.outDep).slice(0,10), c=days[d]; if(c&&c.price<=x.pp) return;
-      days[d]={price:x.pp,dep:x.outDep,arr:x.outArr,flight:x.outFlight,airline:H.alOf(x),src:x.src||'ryanair',to:x.dest}; });
+      days[d]=MLEGS.day(x); });
     return days; };
   const homeBack={}; // last stop → end, per day
   // fetch the last flights for the last stops in list ([stop, arrival day, cost]); the cheapest stops first, at most 40 with Anywhere
@@ -757,14 +963,14 @@ MULTI.viaLoop = async function(o,progress=()=>{}){
   if(fixedLast&&!anyEnd){ progress(`Checking flights from ${lastName} to ${endName}…`);
     homeBack[o.last]=await lastFares(o.last); if(!Object.keys(homeBack[o.last]).length) return noneNote; }
   else if(homeSet&&![...homeSet].some(isLast)) return noneNote;
-  const As=leg1.filter(a=>a.dest!==end&&(anyLast||!isLast(a.dest))&&(k===2||!must||match(a.dest)));
+  // the cheapest first cities only (one request each): 25, or 20 when two cities come before the last stop
+  const As=MULTI.cheapestCities(leg1.filter(a=>a.dest!==end&&(anyLast||!isLast(a.dest))&&(k===2||!must||match(a.dest))),k===1?25:20,c=>!!must&&match(c)), nA=new Set(As.map(a=>a.dest)).size;
+  const winOf=a=>win(H.parse(a.outDep.slice(0,10)));
   const res=[];
 
   if(k===1){
-    progress(`Checking flights from ${As.length} cities to ${lastName}…`);
-    const hops=await pool(As,6,async a=>{ const w=win(H.parse(a.outDep.slice(0,10))); if(!w) return {a,opts:[]};
-      const r=await MLEGS.oneWays({from:a.dest,outFrom:w[0],outTo:w[1],currency:o.currency,signal:o.signal,noRy:o.noRy});
-      return {a,opts:top(r.filter(x=>x.dest!==a.dest&&isLast(x.dest)),5)}; },o.signal);
+    progress(`Checking flights from ${nA} cities to ${lastName}…`);
+    const hops=(await MULTI.onward(As,winOf,onFrom,o.signal)).map(({a,opts})=>({a,opts:top(opts.filter(x=>x.dest!==a.dest&&isLast(x.dest)),5)}));
     await backs(hops.flatMap(({a,opts})=>opts.map(x=>[x.dest,x.outDep,a.pp+x.pp])));
     hops.forEach(({a,opts})=>opts.forEach(x=>{
       const d2=H.parse(x.outDep.slice(0,10)), h=H.homeFare(homeBack[x.dest]||{},d2,minN,maxN,o.latest); if(!h) return;
@@ -772,17 +978,23 @@ MULTI.viaLoop = async function(o,progress=()=>{}){
         nights:[H.diff(H.parse(a.outDep.slice(0,10)),d2),H.diff(d2,H.parse(h.day))],total:a.pp+x.pp+h.price,cur:a.cur,start:a.outDep.slice(0,10),end:h.day});
     }));
   } else {
-    progress(`Checking onward flights from ${As.length} cities…`);
-    const hops=await pool(As,6,async a=>{ const w=win(H.parse(a.outDep.slice(0,10))); if(!w) return {a,opts:[]};
-      const r=await MLEGS.oneWays({from:a.dest,outFrom:w[0],outTo:w[1],currency:o.currency,signal:o.signal,noRy:o.noRy});
-      return {a,opts:r.filter(b=>b.dest!==o.from&&b.dest!==end&&b.dest!==a.dest&&(anyLast||!isLast(b.dest))&&(!must||match(a.dest)||match(b.dest)))}; },o.signal);
-    const Bs=[...new Set(hops.flatMap(h=>h.opts.map(b=>b.dest)))];
+    progress(`Checking onward flights from ${nA} cities…`);
+    const hops=(await MULTI.onward(As,winOf,onFrom,o.signal)).map(({a,opts})=>({a,
+      opts:opts.filter(b=>b.dest!==o.from&&b.dest!==end&&b.dest!==a.dest&&(anyLast||!isLast(b.dest))&&(!must||match(a.dest)||match(b.dest)))}));
+    // at most 40 different B, the ones of the cheapest pairs
+    const bBest=new Map(); hops.forEach(({a,opts})=>opts.forEach(b=>{ const s=a.pp+b.pp, c=bBest.get(b.dest); if(c==null||s<c) bBest.set(b.dest,s); }));
+    const Bs=[...bBest].sort((x,y)=>x[1]-y[1]).map(x=>x[0]).filter((b,i)=>i<40||!!must&&match(b)), inB=new Set(Bs);
+    hops.forEach(h=>{ h.opts=h.opts.filter(b=>inB.has(b.dest)); });
     progress(`Checking which of ${Bs.length} cities fly to ${lastName}…`);
     // which last-stop airports each B reaches (one request per B), then daily prices for those pairs
-    const reach={}; await pool(Bs,6,async b=>{ const r=await MLEGS.oneWays({from:b,outFrom,outTo:o.latest,currency:o.currency,signal:o.signal,noRy:o.noRy}); reach[b]=top(r.filter(x=>isLast(x.dest)),3).map(x=>x.dest); },o.signal);
+    // one entry per last stop (Ryanair and Kiwi can both fly there, on other days): a route must not be listed twice
+    const reach={}, ryOf={}; await pool(Bs,6,async b=>{ const r=await onFrom(b,[outFrom,o.latest]);
+      ryOf[b]=r.ryFailed?null:(r.ryDests||new Set());                   // where Ryanair flies from b (null: not known)
+      const m=new Map(); r.filter(x=>isLast(x.dest)).forEach(x=>{ const c=m.get(x.dest); if(!c||x.pp<c.pp) m.set(x.dest,x); });
+      reach[b]=top([...m.values()],3).map(x=>x.dest); },o.signal);
     const pairs=Bs.flatMap(b=>(reach[b]||[]).map(e=>[b,e])).slice(0,90);
     progress(`Reading daily prices for ${pairs.length} connections…`);
-    const pd={}; await pool(pairs,6,async([b,e])=>{ pd[b+'>'+e]=await MLEGS.perDay(b,e,months,o.currency,o.signal,o.noRy); },o.signal);
+    const pd={}; await pool(pairs,6,async([b,e])=>{ pd[b+'>'+e]=await MLEGS.perDay(b,e,months,o.currency,o.signal,o.noRy,[outFrom,o.latest],!!ryOf[b]&&!ryOf[b].has(e)); },o.signal);
     await backs(pairs.map(([b,e])=>[e,Object.keys(pd[b+'>'+e]||{}).sort()[0]||outFrom]));
     hops.forEach(({a,opts})=>opts.forEach(b=>{
       const d2=H.parse(b.outDep.slice(0,10));
@@ -796,7 +1008,7 @@ MULTI.viaLoop = async function(o,progress=()=>{}){
     }));
   }
   res.sort((x,y)=>x.total-y.total);
-  return {itineraries:res,checked:{first_stops:As.length,last_stops:Object.keys(homeBack).length}};
+  return {itineraries:res,checked:{first_stops:nA,last_stops:Object.keys(homeBack).length}};
 };
 
 /* HOME → stop 1 → … → stop n → BACK, the stops in the user's order (o.anyOrder: in the cheapest order). Each stop: an airport, a country ("C:XX") or "ANY"
@@ -819,10 +1031,9 @@ MULTI.route = async function(o,progress=()=>{}){
   const fixed=s=>!!s&&s!=='ANY'&&!H.isCountry(s), fits=(s,c)=>s==='ANY'||(H.isCountry(s)?ccOf(c)===s.slice(2):c===s);
   const label=s=>s==='ANY'?'any city':H.cityOf(s), day=x=>String(x).slice(0,10), plus=(d,k)=>H.fmt(H.add(H.parse(d),k));
   const q={currency:o.currency,signal:o.signal,noRy:o.noRy};
-  const leg=d=>({from:d.origin,to:d.dest,city:d.destCity,country:d.country,dep:d.outDep,arr:d.outArr,price:d.pp,flight:d.outFlight,airline:H.alOf(d),src:d.src||'ryanair',alt:d.alt?leg(d.alt):null});
-  const legP=(a,b,p)=>{ const to=p.to||b; return {from:a,to,city:H.cityOf(to),country:'',dep:p.dep,arr:p.arr,price:p.price,flight:p.flight||null,airline:p.airline||'FR',src:p.src||'ryanair',alt:p.alt?legP(a,b,{...p.alt,alt:null}):null}; };
+  const leg=MULTI.leg, legP=MULTI.legP;
   // cities with a direct flight to `code` (read from its own routes); null = unknown, then nothing is filtered out
-  const nets={}, netOf=code=>nets[code]||(nets[code]=MLEGS.oneWays({...q,from:code,outFrom,outTo:o.latest}).then(r=>new Set(r.map(d=>d.dest)),()=>null));
+  const nets={}, netOf=code=>nets[code]||(nets[code]=MLEGS.oneWays({...q,from:code,outFrom,outTo:o.latest}).then(r=>r.partial?null:new Set(r.map(d=>d.dest)),()=>null));
   // leg i leaves after the stay in the city reached last (the first one in the leave window), with room for the stays still to come
   const winOf=(p,i)=>{ const lo=i?plus(p.arr,p.stay.lo):outFrom, hi0=i?plus(p.arr,p.stay.hi):o.outTo, lim=plus(o.latest,-p.left.reduce((a,x)=>a+x.lo,0)), hi=hi0<lim?hi0:lim; return lo>hi?null:[lo,hi]; };
   const cheapest=(prices,w)=>{ let best=null; for(let d=w[0];d<=w[1];d=plus(d,1)){ const p=prices[d]; if(p&&p.price!=null&&(!best||p.price<best.price)) best={...p,day:d}; } return best; };
@@ -839,7 +1050,7 @@ MULTI.route = async function(o,progress=()=>{}){
     progress(`Stop ${i+1} of ${n}: ${names.map(s=>fixed(s)?'flights to '+H.cityOf(s):'the cheapest '+(s==='ANY'?'cities':'cities in '+H.cityOf(s))).join(', ')}…`);
     // a stop typed as an airport: that pair's daily fares
     const pd={}, pairs=[...new Set(fx.filter(([p,,it])=>p.at!==it.s).map(([p,,it])=>p.at+'>'+it.s))];
-    await pool(pairs,6,async k=>{ const [a,b]=k.split('>'); pd[k]=await MLEGS.perDay(a,b,months,o.currency,o.signal,o.noRy); },o.signal);
+    await pool(pairs,6,async k=>{ const [a,b]=k.split('>'); pd[k]=await MLEGS.perDay(a,b,months,o.currency,o.signal,o.noRy,[outFrom,o.latest]); },o.signal);
     fx.forEach(([p,w,it])=>{ const s=it.s, x=p.at!==s&&cheapest(pd[p.at+'>'+s]||{},w); if(x) out.push(step(p,legP(p.at,s,x),it,s,x.day,x.price)); });
     // a country or Anywhere: every flight out of the city before, only to cities that fly on to the next fixed stop
     const netSet={}, byAt={}, opts={};
@@ -859,10 +1070,10 @@ MULTI.route = async function(o,progress=()=>{}){
   progress(`Checking the last flight ${anyEnd?'on to anywhere':'to '+H.cityOf(end)}…`);
   const ats=[...new Set(parts.map(p=>p.at))].filter(a=>a!==end), last={};
   await pool(ats,6,async a=>{
-    if(!anyEnd){ last[a]=await MLEGS.perDay(a,end,months,o.currency,o.signal,o.noRy); return; }
+    if(!anyEnd){ last[a]=await MLEGS.perDay(a,end,months,o.currency,o.signal,o.noRy,[outFrom,o.latest]); return; }
     const lo=parts.filter(p=>p.at===a).map(p=>plus(p.arr,p.stay.lo)).sort()[0], days={};
     (await MLEGS.oneWays({...q,from:a,outFrom:lo,outTo:o.latest})).filter(x=>x.dest!==a).forEach(x=>{ const d=day(x.outDep), c=days[d]; if(c&&c.price<=x.pp) return;
-      days[d]={price:x.pp,dep:x.outDep,arr:x.outArr,flight:x.outFlight,airline:H.alOf(x),src:x.src||'ryanair',to:x.dest}; });
+      days[d]=MLEGS.day(x); });
     last[a]=days; },o.signal);
   const res=[];
   parts.forEach(p=>{ if(p.at===end) return; const h=H.homeFare(last[p.at]||{},H.parse(p.arr),p.stay.lo,p.stay.hi,o.latest); if(!h) return;
@@ -873,6 +1084,12 @@ MULTI.route = async function(o,progress=()=>{}){
   if(!res.length) return {itineraries:[],checked:{},note:`No direct flight from the last stop ${anyEnd?'on to another city':'to '+H.cityOf(end)} fits these dates${o.nights&&o.nights.some(Boolean)?'. Try other nights for a city, or leave them empty':''}.`};
   return {itineraries:res,checked:{routes:parts.length}};
 };
+
+/* every multi-city search ends by naming the airlines of the Kiwi legs in the first results (one search a leg, see MLEGS.fill) */
+['search','viaLoop','route'].forEach(k=>{ const run=MULTI[k];
+  MULTI[k]=async function(o,progress=()=>{}){ const r=await run.call(MULTI,o,progress);
+    if(r&&r.itineraries&&r.itineraries.some(it=>it.legs.some(l=>l.src==='kiwi'&&!l.airline||l.alt&&l.alt.src==='kiwi'&&!l.alt.airline))){ progress('Naming the airlines…'); await MLEGS.fill(r.itineraries,o.signal); }
+    return r; }; });
 
 /* ---------- all airlines, live: Google Flights "Explore" (SerpApi) through the local server ----------
    One search gives the cheapest flight to every destination from one airport (Pegasus, AJet, easyJet, Lufthansa…).
@@ -919,19 +1136,19 @@ const EXPLORE = {
    At most 1 stop (none with "Direct only"). Prices are for 1 adult, like Ryanair's. */
 const KIWI = {
   URL:'https://api.skypicker.com/umbrella/v2/graphql?featureName=',
-  TTL:10*60e3, _c:new Map(),
+  TTL:10*60e3, _c:new Map(), TIMEOUT:20000,
   CABIN:{economy:'ECONOMY',premium_economy:'PREMIUM_ECONOMY',business:'BUSINESS',first:'FIRST_CLASS'},
   SEG:'sectorSegments{segment{code carrier{code name} source{localTime station{code}} destination{localTime station{code}}} layover{isBaggageRecheck isStationChange}}',
   /* one GraphQL call. The same call within 10 minutes is answered from memory; a failed one is not kept.
      A cancelled search stops waiting, but the request runs on, so the next search can use it. */
   async gql(name,query,variables,signal){
     NET.check(signal);
-    const k=name+JSON.stringify(variables), now=Date.now();
+    const k=name+query+JSON.stringify(variables), now=Date.now();   // the query too: the city list is asked with different fields
     let hit=this._c.get(k);
     if(!hit||now-hit.t>=this.TTL){
       for(const [x,v] of this._c) if(now-v.t>=this.TTL) this._c.delete(x);
       // no-referrer: with the page's address in Referer, Kiwi answers with no trips at all
-      const p=NET.json(this.URL+name,{method:'POST',headers:{'content-type':'application/json'},referrerPolicy:'no-referrer',body:JSON.stringify({query,variables})},20000).then(r=>{
+      const p=NET.json(this.URL+name,{method:'POST',headers:{'content-type':'application/json'},referrerPolicy:'no-referrer',body:JSON.stringify({query,variables})},this.TIMEOUT).then(r=>{
         const j=r.data||{}, d=j.data?Object.values(j.data)[0]:null;
         if(!r.ok||!d) throw new Error('Kiwi '+r.status+(j.errors&&j.errors[0]?' '+j.errors[0].message:''));
         if(d.__typename==='AppError') throw new Error('Kiwi '+(d.message||d.code));
@@ -946,9 +1163,11 @@ const KIWI = {
   days:(a,b)=>({start:a+'T00:00:00',end:(b||a)+'T23:59:59'}),
   /* 'NUE' / ['NUE','MUC'] / 'C:ES' / null (anywhere) → Kiwi place ids */
   ids:c=>({ids:(Array.isArray(c)?c:c?[c]:[]).map(x=>H.isCountry(x)?'Country:'+x.slice(2):'Station:airport:'+x)}),
-  vars(s,{currency,direct,cabin,limit}){
-    return {s:{...s,passengers:{adults:1},cabinClass:{cabinClass:this.CABIN[cabin]||'ECONOMY',applyMixedClasses:false}},
-      f:{limit,maxStopsCount:direct?0:1,transportTypes:['FLIGHT'],enableSelfTransfer:false,allowDifferentStationConnection:false,enableThrowAwayTicketing:false,enableTrueHiddenCity:false},
+  /* exclude: airline codes Kiwi leaves out (the Ryanair group, where Ryanair itself is asked) */
+  vars(s,{currency,direct,cabin,limit,exclude}){
+    const f={limit,maxStopsCount:direct?0:1,transportTypes:['FLIGHT'],enableSelfTransfer:false,allowDifferentStationConnection:false,enableThrowAwayTicketing:false,enableTrueHiddenCity:false};
+    if(exclude&&exclude.length) f.excludeCarriers=[...exclude];
+    return {s:{...s,passengers:{adults:1},cabinClass:{cabinClass:this.CABIN[cabin]||'ECONOMY',applyMixedClasses:false}},f,
       o:{partner:'skypicker',currency:String(currency||'EUR').toLowerCase(),locale:'en',sortBy:'PRICE',storeSearch:false}};
   },
   query(field,input,body){ return `query($s:${input},$f:ItinerariesFilterInput,$o:ItinerariesOptionsInput){${field}(search:$s,filter:$f,options:$o){__typename ...on AppError{code message} ${body}}}`; },
@@ -973,13 +1192,13 @@ const KIWI = {
       link:url?(/^https?:/.test(url)?url:'https://www.kiwi.com'+url):null,at};
   },
   /* real trips on one route in a date window, cheapest first: a round trip when inFrom is given */
-  async trips({from,to,outFrom,outTo,inFrom,inTo,minN,maxN,currency,direct,cabin,limit=20,signal}){
+  async trips({from,to,outFrom,outTo,inFrom,inTo,minN,maxN,currency,direct,cabin,limit=20,exclude,signal}){
     const rt=!!inFrom, at=Date.now();
     const body=`...on Itineraries{itineraries{...on ${rt?'ItineraryReturn':'ItineraryOneWay'}{price{amount} travelHack{isVirtualInterlining} bookingOptions{edges{node{bookingUrl}}} `+
       (rt?`outbound{${this.SEG}} inbound{${this.SEG}}`:`sector{${this.SEG}}`)+'}}}';
     const d=await this.gql(rt?'SearchReturnItinerariesQuery':'SearchOneWayItinerariesQuery',
       this.query(rt?'returnItineraries':'onewayItineraries',rt?'SearchReturnInput':'SearchOnewayInput',body),
-      this.vars({itinerary:this.itin(rt,from,to,{outFrom,outTo,inFrom,inTo,minN,maxN})},{currency,direct,cabin,limit}),signal);
+      this.vars({itinerary:this.itin(rt,from,to,{outFrom,outTo,inFrom,inTo,minN,maxN})},{currency,direct,cabin,limit,exclude}),signal);
     const out=(d.itineraries||[]).map(it=>this.norm(it,currency,at)).filter(Boolean).sort((a,b)=>a.pp-b.pp);
     out.full=(d.itineraries||[]).length>=Math.min(limit,50);   // Kiwi sends at most 50: more trips may exist
     return out;
@@ -1002,16 +1221,32 @@ const KIWI = {
     NET.check(signal);
     return out;
   },
+  /* every city with a direct flight from one airport in the window, the cheapest each, with its departure and arrival time:
+     ONE search, for the multi-city legs (like RYANAIR.oneWays). Kiwi's city list names no airline: airline null (MLEGS.fill names it) */
+  async cities({from,outFrom,outTo,currency,direct=true,cabin,exclude,signal}){
+    const at=Date.now(), cur=String(currency||'EUR').toUpperCase();
+    const body='...on OnePerCityItineraries{itineraries{price{amount} source{localTime station{code}} destination{localTime station{code}}}}';
+    const d=await this.gql('SearchOneWayOnePerCityItinerariesQuery',this.query('onewayOnePerCityItineraries','SearchOnewayInput',body),
+      this.vars({itinerary:this.itin(false,from,null,{outFrom,outTo})},{currency,direct,cabin,limit:300,exclude}),signal);
+    return (d.itineraries||[]).filter(x=>x.price&&x.source&&x.destination&&x.source.localTime&&x.destination.station.code!==from).map(x=>{
+      const dest=x.destination.station.code, a=AP.byCode(dest);
+      return {src:'kiwi',origin:x.source.station.code,dest,destCity:a?(a.city||a.name):dest,country:a?a.country:'',outDep:x.source.localTime,outArr:x.destination.localTime||null,
+        pp:+x.price.amount,cur,airline:null,alName:'',stops:direct?0:null,at}; });
+  },
   /* {YYYY-MM-DD: fare} with the cheapest real one-way flight each day, start..end (like RYANAIR.perDay, plus airline, stops and link).
      When that is a Ryanair flight, the cheapest other airline rides along as .alt. Kiwi sends at most 50 trips per search,
-     so the days are asked a week at a time, and a week that came back full is asked again day by day for the days it left out. */
-  async perDay(from,to,start,end,currency,direct,cabin,signal){
+     so the days are asked o.chunk days at a time (a week; the multi-city legs, direct only, ask the whole window at once),
+     a longer chunk that came back full is asked again a week at a time, and a full week day by day for the days it left out.
+     o.exclude: airlines Kiwi leaves out (the Ryanair group, when Ryanair itself is asked). */
+  async perDay(from,to,start,end,currency,direct,cabin,signal,o={}){
     const today=H.fmt(new Date()); if(start<today) start=today;
-    const weeks=[]; for(let d=H.parse(start);H.fmt(d)<=end;d=H.add(d,7)){ const e=H.fmt(H.add(d,6)); weeks.push([H.fmt(d),e>end?end:e]); }
-    const trips=[], again=[], ask=(a,b)=>this.trips({from,to,outFrom:a,outTo:b,currency,direct,cabin,limit:50,signal});
-    await pool(weeks,3,async([a,b])=>{ const t=await ask(a,b); trips.push(...t); if(!t.full) return;
+    const split=(a,b,n)=>{ const out=[]; for(let d=H.parse(a);H.fmt(d)<=b;d=H.add(d,n)){ const e=H.fmt(H.add(d,n-1)); out.push([H.fmt(d),e>b?b:e]); } return out; };
+    const trips=[], weeks=[], again=[], ask=(a,b)=>this.trips({from,to,outFrom:a,outTo:b,currency,direct,cabin,limit:50,exclude:o.exclude,signal});
+    const full=(t,a,b)=>{ if(H.diff(H.parse(a),H.parse(b))>=7){ weeks.push(...split(a,b,7)); return; }
       const have=new Set(t.map(x=>x.outDep.slice(0,10)));
-      for(let d=H.parse(a);H.fmt(d)<=b;d=H.add(d,1)) if(!have.has(H.fmt(d))) again.push(H.fmt(d)); },signal);
+      for(let d=H.parse(a);H.fmt(d)<=b;d=H.add(d,1)) if(!have.has(H.fmt(d))) again.push(H.fmt(d)); };
+    await pool(split(start,end,Math.max(1,o.chunk||7)),3,async([a,b])=>{ const t=await ask(a,b); trips.push(...t); if(t.full) full(t,a,b); },signal);
+    await pool(weeks,3,async([a,b])=>{ const t=await ask(a,b); trips.push(...t); if(t.full) full(t,a,b); },signal);
     await pool(again,3,async d=>{ trips.push(...await ask(d,d)); },signal);
     const best=new Map(); trips.forEach(t=>H.keepBest(best,t.outDep.slice(0,10),t));
     const day=t=>({price:t.pp,cur:t.cur,dep:t.outDep,arr:t.outArr,airline:t.airline,alName:t.alName,stops:t.stops,link:t.link,at:t.at,src:'kiwi',outFlight:t.outFlight});
@@ -1028,13 +1263,20 @@ const KIWI = {
 
 const FARES = {
   /* the cheapest fare each day a→b: Ryanair live, plus every other airline live from Kiwi (o.kiwi=[first,last] day: Kiwi is asked
-     for those days only, o.cabin). Ryanair's own price wins for a Ryanair flight and on a tie;
-     when the day's best is Ryanair, the cheapest other airline rides along as .alt (for "Without Ryanair"). */
+     for those days only, o.cabin; o.exclude, o.chunk: see KIWI.perDay). Ryanair's own price wins for a Ryanair flight and on a tie;
+     when the day's best is Ryanair, the cheapest other airline rides along as .alt (for "Without Ryanair").
+     o.noRy: Ryanair is not asked. Kiwi is asked in the currency Ryanair answers in, so the days compare (TRY: EUR).
+     o.skipRy: Ryanair is not asked (it does not fly a→b), Kiwi still in Ryanair's currency */
   async perDay(from,to,months,currency,direct,signal,o={}){
-    const soft=p=>p.catch(e=>{ if(/cancelled/.test(e&&e.message)) throw e; return {}; });   // another source failing must not hide Ryanair
-    const [ry,kw]=await Promise.all([
-      RYANAIR.perDay(from,to,months,currency,signal).then(r=>{ Object.values(r).forEach(v=>{ v.airline='FR'; v.stops=0; v.src='ryanair'; delete v.alt; }); return r; }),
-      o.kiwi?soft(KIWI.perDay(from,to,o.kiwi[0],o.kiwi[1],currency,direct,o.cabin,signal)):{} ]);
+    const failed={[NET.FAILED]:true}, askRy=!o.noRy&&!o.skipRy;
+    const soft=p=>p.catch(e=>{ if(/cancelled/.test(e&&e.message)) throw e; return askRy?{}:failed; });   // another source failing must not hide Ryanair
+    const kiwi=cur=>soft(KIWI.perDay(from,to,o.kiwi[0],o.kiwi[1],cur,direct,o.cabin,signal,{exclude:o.exclude,chunk:o.chunk}));
+    const kcur=o.noRy?currency:RYANAIR.cur(currency);
+    let [ry,kw]=await Promise.all([
+      !askRy?{}:RYANAIR.perDay(from,to,months,currency,signal).then(r=>{ Object.values(r).forEach(v=>{ v.airline='FR'; v.stops=0; v.src='ryanair'; delete v.alt; }); return r; }),
+      o.kiwi?kiwi(kcur):{} ]);
+    const rc=(Object.values(ry).find(v=>v&&v.cur)||{}).cur;
+    if(o.kiwi&&rc&&rc!==kcur) kw=await kiwi(rc);                // Ryanair answered in yet another currency: ask Kiwi again in that one
     const out={};
     new Set([...Object.keys(ry),...Object.keys(kw)]).forEach(d=>{
       const r=ry[d], others=[kw[d],kw[d]&&kw[d].alt].filter(v=>v&&!(r&&H.isRyanair(v)));   // Ryanair answered: its own price, not a resold one
@@ -1043,7 +1285,7 @@ const FARES = {
       const top=pool.reduce((a,b)=>b.price<a.price?b:a), other=pool.filter(v=>!H.isRyanair(v)).reduce((a,b)=>!a||b.price<a.price?b:a,null);
       if(other&&other!==top&&H.isRyanair(top)) top.alt=other;
       out[d]=top; });
-    if(ry[NET.FAILED]&&!Object.keys(out).length) out[NET.FAILED]=true;   // nothing at all, and Ryanair did not answer
+    if((ry[NET.FAILED]||kw[NET.FAILED])&&!Object.keys(out).length) out[NET.FAILED]=true;   // nothing at all, and the source asked did not answer
     return out;
   },
 };
@@ -1110,7 +1352,7 @@ const MEET = {
     let n=0;
     const per=await pool(dests,2,async d=>{
       progress(`Checking daily fares${dests.length>1?` to ${H.cityOf(d.code)} (${++n}/${dests.length})`:''}…`);
-      const legs=await Promise.all([[o.a,d.code],[d.code,o.a],[o.b,d.code],[d.code,o.b]].map(([x,y])=>MLEGS.perDay(x,y,months,o.currency,o.signal,o.noRy).catch(()=>({}))));
+      const legs=await Promise.all([[o.a,d.code],[d.code,o.a],[o.b,d.code],[d.code,o.b]].map(([x,y])=>MLEGS.perDay(x,y,months,o.currency,o.signal,o.noRy,[first,latest]).catch(()=>({}))));
       return MEET.combos(...legs,{start:o.start,end:o.end,flex:f,today}).map(c=>({...c,dest:d.code}));
     },o.signal);
     return {results:per.flat().sort(MEET.order),checked:dests.length};
@@ -1161,7 +1403,7 @@ const LEGS = {
     if(!all.length) return {packages:[],missing:[],note:'These dates are in the past. Pick dates from today on.'};
     const months=[]; for(let d=new Date(H.parse(all[0]).getFullYear(),H.parse(all[0]).getMonth(),1);d<=H.parse(all[all.length-1]);d=new Date(d.getFullYear(),d.getMonth()+1,1)) months.push(H.fmt(d));
     progress(`Checking daily fares for ${o.legs.length} flight${o.legs.length>1?'s':''}…`);
-    const maps=await Promise.all(o.legs.map(l=>MLEGS.perDay(l.from,l.to,months,o.currency,o.signal,o.noRy).catch(()=>({}))));
+    const maps=await Promise.all(o.legs.map(l=>MLEGS.perDay(l.from,l.to,months,o.currency,o.signal,o.noRy,[all[0],all[all.length-1]]).catch(()=>({}))));
     NET.check(o.signal);
     const missing=o.legs.map((l,i)=>wins[i].allowed.some(d=>maps[i][d]&&maps[i][d].price!=null)?-1:i).filter(i=>i>=0);
     const packages=missing.length?[]:LEGS.packages(maps,wins,Math.max(0,o.gap|0)).map(p=>({...p,flights:p.flights.map((f,i)=>({...f,from:o.legs[i].from,to:o.legs[i].to}))}));

@@ -147,16 +147,23 @@ test('multi-city: the flight home keeps the cheapest other airline in the whole 
   assert.deepStrictEqual([f.total, f.end, Array.from(f.nights)], [120, '2027-01-06', [4]]);
 });
 
-test('multi-city "Without Ryanair" asks nothing: no other source has direct fares for every leg', async () => {
-  const fetch = ryanairFetch({ NUE: [row('NUE', 'BCN', '02', 10)] }, { 'BCN>NUE': { '2027-01-06': 5 } });
+/* "Without Ryanair" used to ask nothing here (no other source had direct one-way fares); now Kiwi.com has them (tests/kiwi-legs.test.js) */
+test('multi-city "Without Ryanair" asks Kiwi.com only: not one Ryanair request, and a route Kiwi does not fly has no leg', async () => {
+  const { kiwiFetch, its, cities } = require('./kiwi-fake');
+  // days from today, so the window is never in the past
+  const D = n => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const month = D(5).slice(0, 8) + '01', win = [D(2), D(9)];
+  const ry = ryanairFetch({ NUE: [row('NUE', 'BCN', D(3), 10)] }, { 'BCN>NUE': { [D(7)]: 5 } });
+  const fetch = kiwiFetch(name => name.includes('OnePerCity') ? cities([]) : its([]), url => ry(url));
   const { MLEGS } = load('airports.js', 'common.js', { fetch, URL });
-  const q = { from: 'NUE', outFrom: '2027-01-01', outTo: '2027-01-03', currency: 'EUR' };
+  const q = { from: 'NUE', outFrom: D(2), outTo: D(4), currency: 'EUR' };
   assert.strictEqual((await MLEGS.oneWays({ ...q, noRy: true })).length, 0);
-  assert.deepStrictEqual(Object.keys(await MLEGS.perDay('BCN', 'NUE', ['2027-01-01'], 'EUR', undefined, true)), []);
-  assert.strictEqual(fetch.urls.length, 0, 'no requests');
+  assert.deepStrictEqual(Object.keys(await MLEGS.perDay('BCN', 'NUE', [month], 'EUR', undefined, true, win)), []);
+  assert.strictEqual(ry.urls.length, 0, 'no Ryanair request');
+  assert.ok(fetch.kiwi.length >= 2, 'Kiwi.com asked for the city list and the days');
   const ow = await MLEGS.oneWays(q);                                   // with Ryanair: the leg is there
   assert.deepStrictEqual(Array.from(ow, x => [x.dest, x.airline, x.pp]), [['BCN', 'FR', 10]]);
-  assert.deepStrictEqual(Object.keys(await MLEGS.perDay('BCN', 'NUE', ['2027-01-01'], 'EUR')), ['2027-01-06']);
+  assert.deepStrictEqual(Object.keys(await MLEGS.perDay('BCN', 'NUE', [month], 'EUR', undefined, false, win)), [D(7)]);
 });
 
 test('every page script parses (a broken flights.js would leave the page dead)', () => {
@@ -170,7 +177,7 @@ test('every page script parses (a broken flights.js would leave the page dead)',
 test('a search cancelled by the same search again does not show an error', async () => {
   const fs = require('fs'), vm = require('vm');
   const src = fs.readFileSync(path.join(__dirname, '..', 'js', 'flights.js'), 'utf8');
-  const fn = name => src.slice(src.indexOf(`async function ${name}(`)).match(/^[\s\S]*?\n}\n/)[0];
+  const fn = name => src.slice(src.indexOf(`async function ${name}(`)).match(/^[\s\S]*?\r?\n}\r?\n/)[0];   // a Windows checkout has CRLF
   const cases = [['loadMulti', 'mc', 'MULTI', 'renderMulti', 'mcParams'], ['loadMeet', 'meet', 'MEET', 'renderMeet', 'meetParams'], ['loadLegs', 'mine', 'LEGS', 'renderLegs', 'legsParams']];
   for (const [name, state, api, render, params] of cases) {
     const ctx = { T: { tripType: 'mc' }, isVia: () => false, NET: null, [render]: () => {}, [params]: () => ({ a: 1, b: 'BER', legs: [1], mode: 'mc' }),

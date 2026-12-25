@@ -226,7 +226,7 @@ function renderAlMs(list){
     H.menu(host);
     host.querySelectorAll('[data-p]').forEach(p=>p.onclick=()=>{ noRyanair=p.dataset.p==='nory'; any.alSel=new Set(); alChanged(); });
   }
-  const cnt={}; list.forEach(d=>{ const c=alOf(d); cnt[c]=(cnt[c]||0)+1; });
+  const cnt={}; list.forEach(d=>{ const c=alOf(d); if(c) cnt[c]=(cnt[c]||0)+1; });   // a Kiwi.com fare whose airline is not named yet has none
   const sel=any.alSel||new Set(), codes=[...new Set([...Object.keys(cnt),...[...sel].filter(c=>c!=='-'),...AL_ALWAYS])].sort((a,b)=>(cnt[b]||0)-(cnt[a]||0));
   host.querySelector('.ms-list').innerHTML=codes.map(c=>`<label class="ms-opt"><input type="checkbox" value="${H.esc(c)}"${H.alTicked(c,{noRyanair,sel})?' checked':''}><span>${H.alLogo(c,true)} <small>${cnt[c]||0} option${cnt[c]===1?'':'s'}</small></span></label>`).join('');
   host.querySelectorAll('.ms-list input').forEach(b=>b.onchange=()=>{
@@ -237,7 +237,7 @@ function renderAlMs(list){
 
 function renderAlChips(list){
   renderAlMs(list);
-  const cnt={}; list.forEach(d=>{ const c=alOf(d); cnt[c]=(cnt[c]||0)+1; });
+  const cnt={}; list.forEach(d=>{ const c=alOf(d); if(c) cnt[c]=(cnt[c]||0)+1; });
   const codes=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a]);
   if(!codes.length&&!noRyanair){ $('#alChips').innerHTML=''; return; }
   const sel=any.alSel||new Set();
@@ -251,7 +251,11 @@ function renderAlChips(list){
 const dealBook=d=>d.src==='google'?FLIGHT_SITES[0].url({from:d.origin,to:d.dest,dep:d.dep,ret:d.ret,adults:T.adults,children:T.children,cabin:T.cabin})   // Google's own link is for 1 adult
   :d.src==='kiwi'?KIWI.book(d,T.adults,T.children)
   :RYANAIR.bookUrl({from:d.origin,to:d.dest,dep:d.dep,ret:d.ret,adults:T.adults,children:T.children});
-const dealShare=d=>SHARE.btn(SHARE.flight({from:d.origin,to:d.dest,dep:d.dep,ret:d.ret,pp:d.pp,cur:d.cur,url:dealBook(d)}));
+/* a link that keeps working in a shared message, a calendar or a saved plan: Kiwi's exact links end after an hour, its search does not */
+const dealKeep=d=>d.src==='kiwi'?KIWI.searchUrl({from:d.origin,to:d.dest,dep:String(d.dep||d.outDep).slice(0,10),ret:d.ret||null,adults:T.adults,children:T.children}):dealBook(d);
+const dealCal=d=>CAL.make([{from:d.origin,to:d.dest,dep:d.outDep||d.dep,arr:d.outArr,airline:alOf(d),flight:d.outFlight,url:dealKeep(d)},
+  d.ret&&{from:d.dest,to:d.origin,dep:d.inDep||d.ret,arr:d.inArr,airline:d.inAirline||alOf(d),flight:d.inFlight,url:dealKeep(d)}]);
+const dealShare=d=>SHARE.btn(SHARE.flight({from:d.origin,to:d.dest,dep:d.dep,ret:d.ret,pp:d.pp,cur:d.cur,url:dealKeep(d)}),'',dealCal(d));
 const stopTag=d=>{ const n=Math.max(d.stops||0,d.rstops||0);
   return (n?`<span class="stop-tag">${n} stop${n>1?'s':''}</span>`:'<span class="stop-tag direct">direct</span>')+
     srcTag(d); };
@@ -298,7 +302,7 @@ function bindDealButtons(root){
     const ci=String(d.outArr||d.outDep).slice(0,10), co=d.ret||H.fmt(H.add(H.parse(d.dep),Math.max(1,H.diff(H.parse(T.start),H.parse(T.end)))));
     H.setTrip({city:d.destCity,chosen:{ci,co}});
     STAYS.start({cities:[STAYS.city(d.dest,ci,co)],flightPP:d.pp,cur:d.cur,label:`${d.origin} → ${d.destCity}`,
-      flights:[{from:d.origin,to:d.dest,dep:d.dep,ret:d.ret||null,url:dealBook(d)}]});
+      flights:[{from:d.origin,to:d.dest,dep:d.dep,ret:d.ret||null,url:dealKeep(d),time:d.outDep,arr:d.outArr,rtime:d.inDep,rarr:d.inArr}]});
   });
 }
 
@@ -331,7 +335,7 @@ function combos(){
       const c={dep,ret,dOff:d,rOff:r,nights:n,score:score(dep,ret,d,r,wantN),ds:H.fmt(dep),rs:ret?H.fmt(ret):null};
       const o=fareOf(live.out[c.ds]), b=c.rs?fareOf(live.back[c.rs]):null;
       if(o && (!c.rs || b)){ c.livePP=o.price+(b?b.price:0); c.liveCur=o.cur; c.liveTotal=c.livePP*pax();
-        c.al=[...new Set([o.airline||'FR',b&&(b.airline||'FR')].filter(Boolean))]; c.ryan=o.src==='ryanair'&&(!b||b.src==='ryanair');
+        c.al=[...new Set([H.alOf(o),b&&H.alOf(b)].filter(Boolean))]; c.ryan=o.src==='ryanair'&&(!b||b.src==='ryanair');
         c.legs=[o,b].filter(Boolean); c.srcName=c.al.map(x=>AIRLINES[x]||x).join(' + ')+(c.ryan?' (live)':''); }
       c.fare=F[fareKey(c.ds,c.rs)]||null;
       // best known real price for ranking
@@ -345,8 +349,12 @@ function combos(){
 const shiftText=c=>{ const f=n=>n===0?'on plan':(n>0?'+':'')+n+'d'; return c.ret?`leave ${f(c.dOff)}, return ${f(c.rOff)}`:(c.dOff?`${f(c.dOff)} from plan`:'on plan'); };
 
 /* the share message for one date pair: Ryanair's page when it is a Ryanair fare, else Google Flights for the whole trip */
-const dateText=c=>{ const o=opts(c.ds,c.rs);
-  return SHARE.flight({from:T.from,to:T.to,dep:c.ds,ret:c.rs,pp:c.livePP,cur:c.liveCur,url:c.ryan?RYANAIR.bookUrl(o):FLIGHT_SITES[0].url(o)}); };
+const dateUrl=c=>{ const o=opts(c.ds,c.rs); return c.ryan?RYANAIR.bookUrl(o):FLIGHT_SITES[0].url(o); };
+const dateText=c=>SHARE.flight({from:T.from,to:T.to,dep:c.ds,ret:c.rs,pp:c.livePP,cur:c.liveCur,url:dateUrl(c)});
+/* for the calendar: the flights' own times when there is a fare that day, else the days only */
+const dayFlight=(v,from,to,day,url)=>{ const ok=v&&String(v.dep||'').slice(0,10)===day;
+  return {from,to,dep:ok?v.dep:day,arr:ok?v.arr:null,airline:ok?H.alOf(v):null,flight:ok?v.flight||v.outFlight:null,url}; };
+const dateCal=c=>{ const L=c.legs||[], u=dateUrl(c); return CAL.make([dayFlight(L[0],T.from,T.to,c.ds,u),c.rs&&dayFlight(L[1],T.to,T.from,c.rs,u)]); };
 function renderRoute(){
   renderAlMs([...Object.values(live.out),...Object.values(live.back)].flatMap(v=>[v,v.alt]).filter(Boolean));
   const C=combos(), hasLive=C.some(c=>c.liveTotal!=null);
@@ -369,7 +377,7 @@ function renderRoute(){
       <div class="actions">
         ${c.ryan?`<a class="btn primary sm" target="_blank" rel="noopener" href="${H.esc(RYANAIR.bookUrl(opts(c.ds,c.rs)))}">Ryanair ↗</a>`:(c.legs||[]).map((l,i)=>{ const u=fareBook(l,i?T.to:T.from,i?T.from:T.to,i?c.rs:c.ds); return u?`<a class="btn primary sm" target="_blank" rel="noopener" href="${H.esc(u)}">${i?'Return':'Outbound'} ↗</a>`:''; }).join('')}
         <a class="btn ${c.liveTotal!=null&&(c.ryan||(c.legs||[]).some(l=>l.link))?'ghost':'primary'} sm" target="_blank" rel="noopener" href="${H.esc(FLIGHT_SITES[0].url(opts(c.ds,c.rs)))}">Google Flights ↗</a>
-        <button class="btn ghost sm" data-pick="${c.ds}|${c.rs||''}">All sites</button>${SHARE.btn(dateText(c))}</div></div>`;
+        <button class="btn ghost sm" data-pick="${c.ds}|${c.rs||''}">All sites</button>${SHARE.btn(dateText(c),'',dateCal(c))}</div></div>`;
   }).join('');
   $('#picks').querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>{ const [d,r]=b.dataset.pick.split('|'); select(C.find(c=>c.ds===d&&(c.rs||'')===r)); });
   renderMatrix(C); renderFares();
@@ -467,7 +475,8 @@ function showDetail(c,hasLive){
   $('#dSites').innerHTML=siteButtons(sites,o); liveSetup(c);
   $('#fSite').innerHTML=sites.map(s=>`<option>${s.name}</option>`).join('')+'<option>Airline website</option><option>Other</option>';
   $('#fPrice').value=c.fare?c.fare.price:''; $('#fNote').value=c.fare?c.fare.note||'':''; if(c.fare) $('#fSite').value=c.fare.site;
-  $('#dShare').dataset.share=dateText(c);
+  const ds=$('#dShare'), dc=dateCal(c); ds.dataset.share=dateText(c);
+  if(dc){ ds.dataset.cal=JSON.stringify(dc); ds.title='Share, or add to your calendar'; } else { delete ds.dataset.cal; ds.title='Share on WhatsApp or copy'; }
   $('#openAll').onclick=()=>openAll(sites,o);
   $('#useHotel').onclick=()=>{ H.setTrip({city:H.hotelCity(T.to),chosen:{ci:c.ds,co:c.rs||H.fmt(H.add(c.dep,Math.max(1,H.diff(H.parse(T.start),H.parse(T.end)))))}}); location.href='hotels.html'; };
   $('#fSave').onclick=()=>{
@@ -518,21 +527,31 @@ async function loadMulti(){
   if(p.mode==='via'&&!p.last){ mc={key,res:null,loading:false,msg:'',err:'Pick your last stop before home (e.g. Mallorca) in the form above, then press Search.'}; renderMulti(); return; }
   if(T.tripType==='open'&&!p.end){ mc={key,res:null,loading:false,msg:'',err:'Pick where the trip ends (B, e.g. Istanbul) in the form above, then press Search.'}; renderMulti(); return; }
   mc={key,res:null,loading:true,msg:'Starting…',err:null}; renderMulti();
-  const signal=NET.begin('mc');
+  const signal=mc.signal=NET.begin('mc');
   try{ const r=await (p.mode==='route'?MULTI.route:p.mode==='via'?MULTI.viaLoop:MULTI.search)({...p,signal},m=>{ if(mc.key===key){ mc.msg=m; renderMulti(); } }); if(mc.key!==key||signal.aborted) return; mc.res=r; mc.note=r.note||null; }
   catch(e){ if(mc.key!==key||signal.aborted) return; mc.err='Could not load flights. Check your internet connection and try again.'; }
   mc.loading=false; renderMulti();
 }
-const legBook=l=>RYANAIR.bookUrl({from:l.from,to:l.to,dep:l.dep.slice(0,10),ret:null,adults:T.adults,children:T.children});
-const legLine=(l,i)=>`<div class="mc-leg"><span class="n">${i+1}</span><span>${H.alLogo(l.airline||H.carrier(l.flight))} ${H.nice(H.parse(l.dep.slice(0,10)))} ${H.time(l.dep)}</span>
-  <b>${l.from} → ${l.to}</b><span class="p">${priceFmt(l.price)}</span>
-  <a target="_blank" rel="noopener" title="Book this flight" href="${H.esc(legBook(l))}">Book ↗</a></div>`;
+/* the booking page of one flight: Ryanair's own, or Kiwi.com's for your travellers. keep: Kiwi's search instead of its exact link,
+   which ends after an hour (a shared message, a calendar, a saved plan) */
+const kiwiBook=(v,from,to,day,keep,adults=T.adults,children=T.children)=>keep?KIWI.searchUrl({from,to,dep:day,adults,children})
+  :KIWI.book({...v,origin:from,dest:to,outDep:v.dep||day,inDep:null},adults,children);
+const legBook=(l,keep)=>l.src==='kiwi'?kiwiBook(l,l.from,l.to,String(l.dep).slice(0,10),keep)
+  :RYANAIR.bookUrl({from:l.from,to:l.to,dep:String(l.dep).slice(0,10),ret:null,adults:T.adults,children:T.children});
+/* a flight's airline logo; a Kiwi.com fare whose airline is not named yet shows "Kiwi.com", never Ryanair's logo */
+const legAl=l=>H.alLogo(l.airline||(l.src==='kiwi'?l.alName||'Kiwi.com':H.carrier(l.flight||l.outFlight)));
+const bookTitle=l=>l.src==='kiwi'?'Book this flight on Kiwi.com':'Book this flight on Ryanair';
+const legLine=(l,i)=>`<div class="mc-leg"><span class="n">${i+1}</span><span>${legAl(l)} ${H.nice(H.parse(l.dep.slice(0,10)))} ${H.time(l.dep)}</span>
+  <b>${l.from} → ${l.to}</b><span class="p">${priceFmt(l.price,l.cur)}</span>
+  <a target="_blank" rel="noopener" title="${bookTitle(l)}" href="${H.esc(legBook(l))}">Book ↗</a></div>`;
 /* multi-city trips under the Airlines menu (Without Ryanair / ticked airlines) */
 const mcTrips=()=>mc.res?mc.res.itineraries.map(it=>H.filterTrip(it,{noRyanair,sel:any.alSel})).filter(Boolean):[];
 /* the stays of a multi-city trip as {dest, dep, ret} for the weather badges (arrival day -> next flight's day) */
 const mcStops=it=>it.legs.slice(0,-1).map((l,i)=>({dest:l.to,dep:String(l.arr||l.dep).slice(0,10),ret:String(it.legs[i+1].dep).slice(0,10)}));
 const chain=it=>`<div class="chain"><span>${it.legs[0].from}</span><i>✈</i>${it.stops.map((s,i)=>`<span>${H.flag((AP.byCode(it.legs[i].to)||{}).cc)} ${H.esc(s)} <small>${it.nights[i]}n</small> ${WX.badge(mcStops(it)[i]||{})} <span title="${H.esc(VISA.info(it.legs[i].to).label)}">${VISA.info(it.legs[i].to).icon}</span></span><i>✈</i>`).join('')}<span>${it.legs[it.legs.length-1].to}</span></div>`;
-const mcShare=it=>SHARE.trip({legs:it.legs.map(l=>({from:l.from,to:l.to,dep:l.dep,url:legBook(l)})),nights:nightsOf(it),pp:it.total,cur:it.cur});
+const mcShare=it=>SHARE.trip({legs:it.legs.map(l=>({from:l.from,to:l.to,dep:l.dep,url:legBook(l,true)})),nights:nightsOf(it),pp:it.total,cur:it.cur});
+/* for the calendar: every flight, and a stay in each city between two flights */
+const mcCal=it=>CAL.make(it.legs.map(l=>({from:l.from,to:l.to,dep:l.dep,arr:l.arr,airline:l.airline,flight:l.flight,url:legBook(l,true)})),STAYS.fromLegs(it.legs));
 const nightsOf=it=>it.nights.reduce((a,b)=>a+b,0);
 const mcVisaOk=it=>it.legs.slice(0,-1).every(l=>VISA.pass(l.to));
 
@@ -577,8 +596,8 @@ function renderMulti(){
       <div class="price">${priceFmt(it.total,it.cur)}<span class="hint"> / person</span></div>
       <div class="meta">≈ ${priceFmt(it.total*pax(),it.cur)} for ${pax()} traveller${pax()>1?'s':''} · ${H.count(nightsOf(it),'night')} · ${H.short(H.parse(it.start))} – ${H.short(H.parse(it.end))}</div>
       <div class="mc-legs">${it.legs.map(legLine).join('')}</div>
-      <div class="actions"><button class="btn primary sm" data-mcstay="p${i}">🏨 Plan stays</button>${SHARE.btn(mcShare(it),'Share')}</div></div>`).join('');
-  mcShown.p=picks; bindMcStays($('#mcPicks')); WX.fill($('#mcPicks'),picks.flatMap(mcStops));
+      <div class="actions"><button class="btn primary sm" data-mcstay="p${i}">🏨 Plan stays</button>${SHARE.btn(mcShare(it),'Share',mcCal(it))}</div></div>`).join('');
+  mcShown.p=picks; bindMcStays($('#mcPicks')); WX.fill($('#mcPicks'),picks.flatMap(mcStops)); nameMcLegs(picks);
   renderMcList(L);
 }
 function renderMcList(L){
@@ -587,14 +606,24 @@ function renderMcList(L){
   $('#mcList').innerHTML=`<p class="hint">${L.length} route${L.length>1?'s':''}</p>`+L.slice(0,60).map((it,i)=>`<div class="deal mc-row">
       <div style="grid-column:1/3">${chain(it)}<div class="mc-legs compact">${it.legs.map(legLine).join('')}</div></div>
       <div class="amt">${priceFmt(it.total,it.cur)}<small>per person · ${H.count(nightsOf(it),'night')}<br>≈ ${priceFmt(it.total*pax(),it.cur)} total</small>
-        <button class="btn ghost sm" style="margin-top:6px" data-mcstay="l${i}">🏨 Stays</button> ${SHARE.btn(mcShare(it))}</div></div>`).join('');
+        <button class="btn ghost sm" style="margin-top:6px" data-mcstay="l${i}">🏨 Stays</button> ${SHARE.btn(mcShare(it),'',mcCal(it))}</div></div>`).join('');
   mcShown.l=L; bindMcStays($('#mcList')); WX.fill($('#mcList'),L.slice(0,60).flatMap(mcStops));
+  nameMcLegs(L.slice(0,10));                                         // the first rows of the list, in the order picked
 }
 const mcShown={p:[],l:[]};
+/* the search names the Kiwi.com airlines of the cheapest routes only: name the shown routes' legs too, then draw again.
+   Each leg is asked once, and at most 45 a search: with an airline ticked, every named leg that does not fit hides its route
+   and brings up the next one, which must not end up asking for every leg of the search */
+function nameMcLegs(its){
+  const tried=mc.tried=mc.tried||new WeakSet(), room=45-(mc.named||0);
+  const L=its.flatMap(it=>it.legs.flatMap(l=>[l,l.alt])).filter(x=>x&&x.src==='kiwi'&&!x.airline&&!tried.has(x)).slice(0,Math.max(0,room));
+  if(!L.length||!mc.signal) return; L.forEach(x=>tried.add(x)); mc.named=(mc.named||0)+L.length;
+  const key=mc.key; MLEGS.fill([{legs:L}],mc.signal,1).then(()=>{ if(mc.key===key&&isMulti(T.tripType)) renderMulti(); },quiet);   // not on another tab: its Airlines menu is shared
+}
 function bindMcStays(root){ root.querySelectorAll('[data-mcstay]').forEach(b=>b.onclick=()=>{
   const k=b.dataset.mcstay, it=mcShown[k[0]][+k.slice(1)]; if(!it) return;
   STAYS.start({cities:STAYS.fromLegs(it.legs),flightPP:it.total,cur:it.cur,label:[it.legs[0].from,...it.stops,it.legs[it.legs.length-1].to].join(' → '),
-    flights:it.legs.map(l=>({from:l.from,to:l.to,dep:l.dep.slice(0,10),url:legBook(l)}))}); }); }
+    flights:it.legs.map(l=>({from:l.from,to:l.to,dep:l.dep.slice(0,10),url:legBook(l,true),time:l.dep,arr:l.arr}))}); }); }
 
 /* =====================================================================
    MY FLIGHTS MODE — direct flights the user picked (A→B, B→C, D→A…), the best dates as one trip
@@ -673,21 +702,25 @@ async function loadLegs(){
   catch(e){ if(mine.key!==key||signal.aborted) return; mine.err='Could not load flights. Check your internet connection and try again.'; }
   mine.loading=false; renderLegs();
 }
-const oneBook=(v,from,to)=>RYANAIR.bookUrl({from,to,dep:v.day,ret:null,adults:T.adults,children:T.children});
+const oneBook=(v,from,to,keep)=>v.src==='kiwi'?kiwiBook(v,from,to,v.day,keep):RYANAIR.bookUrl({from,to,dep:v.day,ret:null,adults:T.adults,children:T.children});
 /* links to the Buses and Trains pages for a gap between two flights */
 const groundLinks=(a,b,day)=>{ const cc=x=>(AP.byCode(x)||{}).cc||'', q=`?from=${encodeURIComponent(H.cityOf(a))}&to=${encodeURIComponent(H.cityOf(b))}&date=${day}&fc=${cc(a)}&tc=${cc(b)}`;   // the countries: "Venice" is not Venice, Florida
   return `<a href="bus.html${q}">🚌 Buses</a><a href="train.html${q}">🚆 Trains</a>`; };
 /* the flights of a package, with the nights in each place and the gaps to cover by train or bus between them */
 function legsBody(pk){
   return pk.flights.map((f,i)=>{ const nx=pk.flights[i+1];
-    let html=`<div class="mc-leg"><span class="n">${i+1}</span><span>${H.alLogo(f.airline||'FR')} ${H.nice(H.parse(f.day))} ${H.time(f.dep)}</span>
+    let html=`<div class="mc-leg"><span class="n">${i+1}</span><span>${legAl(f)} ${H.nice(H.parse(f.day))} ${H.time(f.dep)}</span>
       <b>${f.from} → ${f.to}</b><span class="p">${priceFmt(f.price,f.cur)}</span>
-      <a target="_blank" rel="noopener" title="Book this flight" href="${H.esc(oneBook(f,f.from,f.to))}">Book ↗</a></div>`;
+      <a target="_blank" rel="noopener" title="${bookTitle(f)}" href="${H.esc(oneBook(f,f.from,f.to))}">Book ↗</a></div>`;
     if(nx){ const n=H.diff(H.parse(f.day),H.parse(nx.day)), nights=`${n} night${n===1?'':'s'}`;
       html+=f.to===nx.from?`<div class="leg-ground">🛏️ ${nights} in ${H.esc(H.cityOf(f.to))}</div>`
         :`<div class="leg-ground">🚆 ${nights}: ${H.esc(H.cityOf(f.to))} → ${H.esc(H.cityOf(nx.from))} by train or bus${groundLinks(f.to,nx.from,f.day)}</div>`; }
     return html; }).join('');
 }
+/* share or add to a calendar: the flights of a package (a gap between two of them is a train or a bus) */
+const legsShare=pk=>{ const F=pk.flights; return SHARE.trip({legs:F.map(f=>({from:f.from,to:f.to,dep:f.day,url:oneBook(f,f.from,f.to,true)})),
+  nights:H.diff(H.parse(F[0].day),H.parse(F[F.length-1].day)),pp:pk.total,cur:pk.cur}); };
+const legsCal=pk=>CAL.make(pk.flights.map(f=>dayFlight(f,f.from,f.to,f.day,oneBook(f,f.from,f.to,true))));
 function renderLegs(){
   const p=legsParams(), L=p.legs;
   $('#legsTitle').textContent=L.length?L.map(l=>`${l.from}→${l.to}`).join(' · '):'My flights';
@@ -704,7 +737,8 @@ function renderLegs(){
       <h3>${H.short(H.parse(pk.flights[0].day))} – ${H.short(H.parse(pk.flights[pk.flights.length-1].day))}</h3>
       <div class="price">${priceFmt(pk.total,pk.cur)}<span class="hint"> / person, ${pk.flights.length} flight${pk.flights.length>1?'s':''}</span></div>
       <div class="meta">≈ ${priceFmt(pk.total*pax(),pk.cur)} for ${pax()} traveller${pax()>1?'s':''}</div>
-      <div class="mc-legs">${legsBody(pk)}</div></div>`).join('');
+      <div class="mc-legs">${legsBody(pk)}</div>
+      <div class="actions">${SHARE.btn(legsShare(pk),'Share',legsCal(pk))}</div></div>`).join('');
 }
 
 /* =====================================================================
@@ -721,12 +755,12 @@ async function loadMeet(){
   catch(e){ if(meet.key!==key||signal.aborted) return; meet.err='Could not load flights. Check your internet connection and try again.'; }
   meet.loading=false; renderMeet();
 }
-const meetBook=(v,from,to)=>RYANAIR.bookUrl({from,to,dep:v.day,ret:null,adults:1,children:0});
+const meetBook=(v,from,to)=>v.src==='kiwi'?kiwiBook(v,from,to,v.day,false,1,0):RYANAIR.bookUrl({from,to,dep:v.day,ret:null,adults:1,children:0});   // one traveller each
 /* who: 'a' (first home city) or 'b' (second); the badge shows the home city's first letter, or 1/2 when both start alike */
 const meetTag=who=>{ const p=meetParams(), a=H.cityOf(p.a)[0]||'1', b=H.cityOf(p.b||'')[0]||'2'; return a.toUpperCase()===b.toUpperCase()?(who==='a'?'1':'2'):(who==='a'?a:b).toUpperCase(); };
 const meetLeg=(who,v,from,to)=>`<div class="mc-leg"><span class="n"${who==='b'?' style="background:var(--good)"':''} title="${H.esc(H.cityOf(who==='b'?meetParams().b:meetParams().a))}">${meetTag(who)}</span>
-  <span>${H.alLogo(v.airline||'FR')} ${H.nice(H.parse(v.day))} ${H.time(v.dep)}</span><b>${from} → ${to}</b><span class="p">${priceFmt(v.price,v.cur)}</span>
-  <a target="_blank" rel="noopener" title="Book this flight" href="${H.esc(meetBook(v,from,to))}">Book ↗</a></div>`;
+  <span>${legAl(v)} ${H.nice(H.parse(v.day))} ${H.time(v.dep)}</span><b>${from} → ${to}</b><span class="p">${priceFmt(v.price,v.cur)}</span>
+  <a target="_blank" rel="noopener" title="${bookTitle(v)}" href="${H.esc(meetBook(v,from,to))}">Book ↗</a></div>`;
 const meetLegs=c=>{ const p=meetParams(); return meetLeg('a',c.a.out,p.a,c.dest)+meetLeg('b',c.b.out,p.b,c.dest)+meetLeg('a',c.a.back,c.dest,p.a)+meetLeg('b',c.b.back,c.dest,p.b); };
 /* who pays what: each home city's two flights */
 const meetSplit=c=>{ const p=meetParams(); return `${H.esc(H.cityOf(p.a))}: <b>${priceFmt(c.a.out.price+c.a.back.price,c.cur)}</b> · ${H.esc(H.cityOf(p.b))}: <b>${priceFmt(c.b.out.price+c.b.back.price,c.cur)}</b>`; };
@@ -908,12 +942,17 @@ function renderCal(){
       <a class="btn ghost sm" target="_blank" rel="noopener" href="${H.esc(FLIGHT_SITES[0].url(q))}">Google Flights ↗</a>
       <a class="btn ghost sm" target="_blank" rel="noopener" href="${H.esc(FLIGHT_SITES[1].url(q))}">Skyscanner ↗</a>
       ${rt?'<button class="btn ghost sm" id="calStays">🏨 Stays</button>':''}
+      ${SHARE.btn(SHARE.flight({from:T.from,to:T.to,dep:T.start,ret:rt?T.end:null,pp,cur,url:pp!=null&&allRyan?RYANAIR.bookUrl(q):FLIGHT_SITES[0].url(q)}),'Share',
+        CAL.make([[o,T.from,T.to,T.start],rt&&[b,T.to,T.from,T.end]].filter(Boolean).map(([x,f,t,d])=>{ const ok=x&&x.state==='ok';
+          return dayFlight(ok?x:null,f,t,d,ok&&x.src==='ryanair'?RYANAIR.bookUrl({from:f,to:t,dep:d,ret:null,adults:T.adults,children:T.children})
+            :ok&&x.src==='kiwi'?kiwiBook(x,f,t,d,true):FLIGHT_SITES[0].url({...q,from:f,to:t,dep:d,ret:null})); })))}
     </div>`;
   WX.fill($('#calSum'),[{dest:T.to,dep:T.start,ret:rt?T.end:null}]);
   const cs=$('#calStays'); if(cs) cs.onclick=()=>STAYS.start({cities:[STAYS.city(T.to,(okO&&o.arr?String(o.arr):T.start).slice(0,10),T.end)],flightPP:pp,cur,label:`${T.from} → ${H.cityOf(T.to)}`,
     flights:pp!=null&&allRyan?[{from:T.from,to:T.to,dep:T.start,ret:T.end,url:RYANAIR.bookUrl(q)}]
-      :[[o,T.from,T.to,T.start],[b,T.to,T.from,T.end]].map(([x,f,t,d])=>({from:f,to:t,dep:d,url:x&&x.state==='ok'&&x.src==='ryanair'?RYANAIR.bookUrl({from:f,to:t,dep:d,ret:null,adults:T.adults,children:T.children})
-        :x&&x.state==='ok'&&fareBook(x,f,t,d)||FLIGHT_SITES[0].url({...q,from:f,to:t,dep:d,ret:null})}))});
+      :[[o,T.from,T.to,T.start],[b,T.to,T.from,T.end]].map(([x,f,t,d])=>{ const ok=x&&x.state==='ok';   // a saved plan keeps Kiwi's search: its exact link ends after an hour
+        return {from:f,to:t,dep:d,time:ok?x.dep:null,arr:ok?x.arr:null,url:ok&&x.src==='ryanair'?RYANAIR.bookUrl({from:f,to:t,dep:d,ret:null,adults:T.adults,children:T.children})
+          :ok&&x.src==='kiwi'?kiwiBook(x,f,t,d,true):ok&&fareBook(x,f,t,d)||FLIGHT_SITES[0].url({...q,from:f,to:t,dep:d,ret:null})}; })});
 }
 
 /* =====================================================================

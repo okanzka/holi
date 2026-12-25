@@ -7,28 +7,7 @@ const { make, tick } = require('./flights-page');
 
 const fmt = d => d.toISOString().slice(0, 10);
 const day = n => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); return fmt(d); };
-const ok = data => ({ ok: true, status: 200, json: async () => data });
-const NAMES = { FR: 'Ryanair', W6: 'Wizz Air', PC: 'Pegasus', U2: 'easyJet', VY: 'Vueling', LH: 'Lufthansa' };
-const seg = (c, from, to, dep, layover = null) => ({ segment: { code: '100', carrier: { code: c, name: NAMES[c] }, source: { localTime: dep, station: { code: from } },
-  destination: { localTime: dep.slice(0, 11) + '23:00:00', station: { code: to } } }, layover });
-const leg = (...s) => ({ sectorSegments: s });
-const trip = (price, out, back, { vi = false, url = '/en/booking/?direct=true&passengers=1-0-0&token=T' + price } = {}) =>
-  ({ price: { amount: String(price) }, travelHack: { isVirtualInterlining: vi }, bookingOptions: { edges: [{ node: { bookingUrl: url } }] }, ...(back ? { outbound: out, inbound: back } : { sector: out }) });
-const RECHECK = { isBaggageRecheck: true, isStationChange: false }, CHANGE = { isBaggageRecheck: false, isStationChange: true }, PLAIN = { isBaggageRecheck: false, isStationChange: false };
-
-/* a fake fetch for Kiwi: handler(featureName, variables) → the field's value (or a Response) */
-function kiwiFetch(handler, other = () => null){
-  const f = async (url, o = {}) => { url = String(url); f.urls.push(url);
-    if (url.startsWith('https://api.skypicker.com/')) {
-      const name = new URL(url).searchParams.get('featureName'), body = JSON.parse(o.body); f.kiwi.push({ name, v: body.variables, q: body.query, referrer: o.referrerPolicy });
-      const r = await handler(name, body.variables); if (r && r.json) return r;
-      const field = (body.query.match(/\{(\w+)\(search/) || [])[1];
-      return ok({ data: { [field]: r } }); }
-    const m = other(url); if (m) return m;
-    return { ok: false, status: 500, json: async () => ({}) }; };
-  f.urls = []; f.kiwi = []; return f;
-}
-const its = list => ({ __typename: 'Itineraries', itineraries: list });
+const { ok, NAMES, seg, leg, trip, RECHECK, CHANGE, PLAIN, kiwiFetch, its } = require('./kiwi-fake');
 
 test('a trip is kept only when it is one real booking: no bag re-check, no airport change, no glued tickets', () => {
   const { KIWI } = load('common.js');
@@ -147,7 +126,8 @@ test('per day never asks Kiwi for days that have passed', async () => {
   const f = kiwiFetch(() => its([]));
   const { KIWI } = load('common.js', { fetch: f });
   await KIWI.perDay('NUE', 'SKP', day(-10), day(3), 'EUR');
-  assert.equal(f.kiwi[0].v.s.itinerary.outboundDepartureDate.start.slice(0, 10), fmt(new Date()));
+  const t = new Date(), today = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;   // the local day, like the app (not UTC)
+  assert.equal(f.kiwi[0].v.s.itinerary.outboundDepartureDate.start.slice(0, 10), today);
 });
 
 test('the booking link is for your travellers; after an hour it becomes a Kiwi search for the same days', () => {
@@ -185,7 +165,7 @@ test('per-day fares: Kiwi failing leaves Ryanair as it was; without o.kiwi Kiwi 
   const p = await FARES.perDay('NUE', 'STN', [d1.slice(0, 8) + '01'], 'EUR', false, undefined, { kiwi: [d1, d1] });
   assert.equal(p[d1].price, 30); assert.equal(p[NET.FAILED], undefined);
   const n = f.kiwi.length; await FARES.perDay('NUE', 'BCN', [d1.slice(0, 8) + '01'], 'EUR', true);
-  assert.equal(f.kiwi.length, n, 'multi-city and meet-up legs stay as they were');
+  assert.equal(f.kiwi.length, n, 'no window, no Kiwi request (multi-city legs pass one: tests/kiwi-legs.test.js)');
 });
 
 /* ---------- the Flights page: Anywhere ---------- */

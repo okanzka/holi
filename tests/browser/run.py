@@ -354,7 +354,7 @@ def share_menu(browser, base):
         page.keyboard.press('Escape')
         check(f'share menu closes on Escape @ {w}', pop.count() == 0)
         b.click()
-        href = pop.locator('a').get_attribute('href')
+        href = pop.locator('a[href^="https://api.whatsapp.com"]').get_attribute('href')
         check(f'share menu links to WhatsApp with the plan @ {w}', href.startswith('https://api.whatsapp.com/send?text=') and 'Hotel%20Sol' in href, href[:80])
         # like the home server (http, no clipboard API): the old copy command must do it
         page.evaluate('''() => { Object.defineProperty(navigator, 'clipboard', {value: undefined, configurable: true}); window.__c = '';
@@ -381,6 +381,19 @@ def share_menu(browser, base):
         more.click()
         page.wait_for_timeout(150)
         check(f'share sheet not allowed: copies instead @ {w}', 'Hotel Sol' in page.evaluate('window.__c') and 'Copied' in page.locator('.toast').last.inner_text())
+        # 📅 add to calendar: a Google Calendar link for the whole trip, and an .ics file with the flights and the stay
+        b.click()
+        g = pop.locator('a[data-k="gcal"]')
+        gh = g.get_attribute('href') or ''
+        check(f'share menu: Google Calendar link for the trip @ {w}', gh.startswith('https://calendar.google.com/calendar/render?') and 'dates=20270612%2F20270620' in gh
+              and g.get_attribute('target') == '_blank', gh[:120])
+        with page.expect_download() as dl:
+            pop.locator('[data-k="ics"]').click()
+        d = dl.value
+        body = open(d.path(), encoding='utf-8').read()
+        check(f'share menu: calendar file with the flights and the stay @ {w}', d.suggested_filename == 'heybe-NUE-PMI-2027-06-12.ics' and body.startswith('BEGIN:VCALENDAR')
+              and body.count('BEGIN:VEVENT') == 3 and 'Hotel Sol' in body, d.suggested_filename)
+        check(f'share menu closes after the calendar file, with a note @ {w}', pop.count() == 0 and 'Calendar file saved' in page.locator('.toast').last.inner_text())
         check(f'no script errors while sharing @ {w}', not page.errors, page.errors[:2])
         ctx.close()
 

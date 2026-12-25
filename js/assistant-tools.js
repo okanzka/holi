@@ -28,7 +28,7 @@ const TOOLS=[
       months:{type:'array',items:{type:'string'},description:'Months as YYYY-MM, e.g. ["2026-12"]'}},
       required:['from','to','months']} },
   { name:'find_multi_city',
-    description:'Live Ryanair multi-city round trips that always end back home: HOME → city A (stay) → city B (stay) → HOME, or with last_stop set, HOME → ? [→ ?] → LAST_STOP (stay) → HOME. Every leg is a direct flight; the in-between cities are found automatically, or limited with must_visit. Use when the user wants to combine cities, hop between places, do a tour, or names the place they want to finish their trip in.',
+    description:'Live multi-city round trips (Ryanair plus every other airline from Kiwi.com, direct flights) that always end back home: HOME → city A (stay) → city B (stay) → HOME, or with last_stop set, HOME → ? [→ ?] → LAST_STOP (stay) → HOME. Every leg is a direct flight; the in-between cities are found automatically, or limited with must_visit. Use when the user wants to combine cities, hop between places, do a tour, or names the place they want to finish their trip in.',
     input_schema:{type:'object',properties:{
       home:{type:'string',description:'Start airport IATA code, e.g. "NUE".'},
       last_stop:{type:'string',description:'Optional fixed LAST city before flying home: airport code (e.g. "PMI") or country "C:ES". Then the route is HOME → ? [→ ?] → LAST_STOP → HOME and `stops` counts the cities found before it.'},
@@ -39,6 +39,7 @@ const TOOLS=[
       min_nights:{type:'integer',description:'Minimum nights in each city (default 3)'},
       max_nights:{type:'integer',description:'Maximum nights in each city (default 5)'},
       must_visit:{type:'string',description:'Optional airport code or country code like "C:ES" that one of the two stops must be in'},
+      without_ryanair:{type:'boolean',description:'true: leave Ryanair out, every leg on another airline (Kiwi.com)'},
       max_results:{type:'integer',description:'Default 15'}},
       required:['home','depart_from','depart_to','home_by']} },
   { name:'get_my_trip',
@@ -72,13 +73,14 @@ async function runTool(name,input){
   }
   if(name==='find_multi_city'){
     const r=await (input.last_stop?MULTI.viaLoop:MULTI.search)({from:String(input.home).toUpperCase(),last:input.last_stop?String(input.last_stop).toUpperCase():null,stops:input.stops===1?1:2,outFrom:clampDate(input.depart_from),outTo:clampDate(input.depart_to||input.depart_from),
-      latest:clampDate(input.home_by),minN:input.min_nights||3,maxN:input.max_nights||5,currency:T.currency,must:input.must_visit?String(input.must_visit).toUpperCase():null});
-    return {airline:'Ryanair only (live prices); other airlines are not searched here, give make_links for them. Prices per person for all flights of the route',travellers:(T.adults||1)+(T.children||0),found:r.itineraries.length,
+      latest:clampDate(input.home_by),minN:input.min_nights||3,maxN:input.max_nights||5,currency:T.currency,must:input.must_visit?String(input.must_visit).toUpperCase():null,noRy:!!input.without_ryanair});
+    return {airline:(input.without_ryanair?'Every airline but Ryanair, live from Kiwi.com':'Ryanair live, plus every other airline live from Kiwi.com')+' (direct flights). Prices per person for all flights of the route',travellers:(T.adults||1)+(T.children||0),found:r.itineraries.length,
       routes:r.itineraries.slice(0,input.max_results||15).map(it=>({total_per_person:+it.total.toFixed(2),currency:it.cur,stops:it.stops,nights:it.nights,
         visa_per_stop:it.legs.slice(0,-1).map(l=>`${l.to}: ${VISA.info(l.to).label}`),
         legs:it.legs.map(l=>({from:l.from,to:l.to,depart:l.dep.replace('T',' ').slice(0,16),price:l.price,
-          airline:AIRLINES[l.airline]||l.airline||'Ryanair',
-          book:RYANAIR.bookUrl({from:l.from,to:l.to,dep:l.dep.slice(0,10),ret:null,adults:T.adults,children:T.children})}))})),
+          airline:AIRLINES[l.airline]||l.airline||l.alName||(l.src==='kiwi'?'an airline sold by Kiwi.com':'Ryanair'),
+          book:l.src==='kiwi'?KIWI.book({...l,origin:l.from,dest:l.to,outDep:l.dep,inDep:null},T.adults,T.children)
+            :RYANAIR.bookUrl({from:l.from,to:l.to,dep:l.dep.slice(0,10),ret:null,adults:T.adults,children:T.children})}))})),
       ...(!r.itineraries.length?{note:'No combinations fit. Suggest more flexible dates, a later home_by, or fewer nights per city.'}:{})};
   }
   if(name==='route_calendar'){

@@ -23,6 +23,14 @@ const STAYS = {
   },
   city(code,ci,co){ const a=AP.byCode(code); return {code,city:a?(a.city||a.name):code,cc:a?a.cc:'',ci,co,nights:H.diff(H.parse(ci),H.parse(co))}; },
 
+  /* the plan for a calendar: its flights (at their own times when the plan has them: time/arr, rtime/rarr for the way back) and its stays */
+  cal(P){
+    const at=(t,d)=>t&&String(t).slice(0,10)===String(d).slice(0,10)?t:d;
+    return CAL.make((P.flights||[]).flatMap(f=>[{from:f.from,to:f.to,dep:at(f.time,f.dep),arr:f.time?f.arr:null,url:f.url},
+        f.ret&&{from:f.to,to:f.from,dep:at(f.rtime,f.ret),arr:f.rtime?f.rarr:null,url:f.url}]),
+      P.cities.map((c,i)=>{ const p=P.picks[i], booked=p&&(p.total||p.link);   // "No booking needed": the city only
+        return {code:c.code,city:c.city,name:booked?p.name:null,ci:c.ci,co:c.co,url:booked&&/^https?:\/\//i.test(p.link||'')?p.link:null}; }));
+  },
   /* everything the trip needs booking: each flight, then each chosen stay (plain text; escape when drawing) */
   bookItems(P){
     const ok=u=>/^https?:\/\//i.test(u||''), out=[];
@@ -34,7 +42,8 @@ const STAYS = {
     return out;
   },
 
-  /* save the plan and open the hotels page; `flights` = [{from,to,dep,ret?,url}] to book with the stays */
+  /* save the plan and open the hotels page; `flights` = [{from,to,dep,ret?,url,time?,arr?,rtime?,rarr?}] to book with the stays
+     (time/arr: the flight's local times, for the calendar) */
   start({cities,flightPP,cur,label,flights}){
     if(!cities||!cities.length){ H.toast('No nights to book on this trip'); return; }
     const t=H.trip(), old=this.plan();
@@ -313,7 +322,7 @@ function renderStayWizard(box){
         <div class="grand"><small>${fl!=null||G.items.length?'Whole trip':'Per person'}</small><b>${money(fl!=null||G.items.length?all:all/pax)}</b>${fl!=null||G.items.length?`<span>${money(all/pax)} per person</span>`:''}</div>
       </div>
       <p class="hint">Stay prices are for the whole stay as shown when you chose them; flight prices are from the option you picked. Confirm both when booking.</p>
-      <div class="row end" style="margin-top:12px">${SHARE.btn(SHARE.plan(P,all),'Share trip')}<a class="btn ocean sm" href="things.html">🎟️ Things to do in ${P.cities.length>1?'these cities':H.esc(P.cities[0].city)} →</a></div>`;
+      <div class="row end" style="margin-top:12px">${SHARE.btn(SHARE.plan(P,all),'Share trip',STAYS.cal(P))}<a class="btn ocean sm" href="things.html">🎟️ Things to do in ${P.cities.length>1?'these cities':H.esc(P.cities[0].city)} →</a></div>`;
     const B=STAYS.bookItems(P), bk=P.booked||{}, left=B.filter(x=>!bk[x.key]).length;
     if(B.length) body+=`<h3 style="margin-top:22px">Book your trip</h3>
       <p class="sub" style="margin:0 0 10px">Each link opens the airline or stay site with your dates filled in. Book one by one, or everything at once.</p>

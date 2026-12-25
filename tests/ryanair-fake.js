@@ -2,8 +2,8 @@
    rows: every flight out of a city, { FROM: [row(...)] } (the /oneWayFares search);
    days: the cheapest fare per day of one pair, { 'A>B': { '09' or '2027-01-09': price } } (/cheapestPerDay); asked collects the pairs looked up. */
 const ok = data => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(data) });
-const row = (o, d, day, price) => ({ origin: o, destination: d, day: `2027-01-${day}`, price });
-const CITY = { NUE: 'Nuremberg', IST: 'Istanbul', FCO: 'Rome', BCN: 'Barcelona', PMI: 'Palma de Mallorca', MLA: 'Malta', VIE: 'Vienna', LIS: 'Lisbon' };
+const row = (o, d, day, price) => ({ origin: o, destination: d, day: String(day).length <= 2 ? `2027-01-${day}` : day, price });   // day: '09' (Jan 2027) or a date
+const CITY = { NUE: 'Nuremberg', IST: 'Istanbul', FCO: 'Rome', BCN: 'Barcelona', PMI: 'Palma de Mallorca', MLA: 'Malta', VIE: 'Vienna', LIS: 'Lisbon', ATH: 'Athens', VLC: 'Valencia', STN: 'London' };
 const dayOf = d => String(d).length <= 2 ? `2027-01-${String(d).padStart(2, '0')}` : d;
 
 function ryanairFetch(rows = {}, days = {}, asked = []){

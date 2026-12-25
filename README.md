@@ -16,6 +16,7 @@ A personal trip planner with a holiday look. Pick a week, say how flexible you a
   - **Weather** on your dates (forecast, or the typical weather of the last 3 years) and 🌊 sea temperature for beach places.
   - Airline logos, an airline filter, "direct flights only", nearby airports, and a **trip budget** (flight + stay as one total).
   - **🔗 Share**: a ready Turkish message for WhatsApp, copy, or the phone's share sheet.
+  - **📅 Add to calendar** (in the share menu): a calendar file (.ics) with every flight at the airports' local times and every stay as all-day days, or one Google Calendar event for the whole trip.
   - Each Flights tab keeps its own search.
 - **🚌 Buses:** live FlixBus prices, one way or round trip, cheapest day strip, Anywhere from your city.
 - **🚆 Trains:** timetables and changes across Europe (Transitous), live FlixTrain prices (also for Anywhere), *Check price* opens Deutsche Bahn with everything filled in.
@@ -33,7 +34,7 @@ Everything you type stays in your browser (localStorage). There are no accounts.
 | Source | What | Freshness |
 |---|---|---|
 | Ryanair public fare finder | Ryanair group, every day around your dates | live |
-| Kiwi.com (the GraphQL API its website uses; free, no key, works in the browser) | every other airline (Pegasus, Wizz Air, easyJet, SunExpress, Lufthansa…): Anywhere and country searches, the fare calendar, Travel ideas, the MCP tools. Only one-booking trips with at most 1 stop: no self-transfer, no airport change, no bag re-check, no hidden-city tricks. Ryanair's own price wins for Ryanair flights | live, kept 10 minutes |
+| Kiwi.com (the GraphQL API its website uses; free, no key, works in the browser) | every other airline (Pegasus, Wizz Air, easyJet, SunExpress, Lufthansa…): Anywhere and country searches, the fare calendar, Travel ideas, the direct legs of Multi-city, ? → last stop, Build a route, Meet up and My flights (asked without the Ryanair group, so "Without Ryanair" works there), the MCP tools. Only one-booking trips with at most 1 stop: no self-transfer, no airport change, no bag re-check, no hidden-city tricks. Ryanair's own price wins for Ryanair flights | live, kept 10 minutes |
 | Google Flights Explore via [SerpApi](https://serpapi.com/google-travel-explore-api) | all airlines for Anywhere searches and Travel ideas, only when Kiwi.com does not answer: one search per airport (home + the closest big one) | live, kept 1 hour |
 | Google Flights, free (no key) | all airlines for one route and date: asked by itself when you open a date pair, one request at a time; after 3 failures in a row it rests 30 minutes | live, kept 1 hour |
 | Google Flights via SerpApi, [Scrape.do](https://scrape.do/documentation/google-scraper-api/flights/), [HasData](https://hasdata.com/apis/google-flights-api) | the 🔴 Live price button, shown only when the free check fails, in this order; Scrape.do and HasData only with a key in `scrapedo.key` / `hasdata.key` and only within their free credits (100 and 66 searches a month, counted by the server) | live, kept 1 hour |
@@ -88,7 +89,7 @@ It reads the same keys as `server.js`. Optional: `HOLI_CURRENCY` (default EUR), 
 |---|---|
 | `*.html` | one file per page: `index.html` (Flights), `bus`, `train`, `hotels`, `things`, `ideas`, `calendar`, `help` |
 | `css/style.css` | all styles, light and dark |
-| `js/common.js` | shared helpers: airports search, price sources (Ryanair, Google Flights, FlixBus, Transitous), multi-city, trip cost, share, quota badge |
+| `js/common.js` | shared helpers: airports search, price sources (Ryanair, Kiwi.com, Google Flights, FlixBus, Transitous), multi-city, trip cost, share, add to calendar, quota badge |
 | `js/<page>.js` | the code for each page; `stays.js` stay planner, `budget.js` Anywhere trip budget, `visa.js`, `weather.js`, `hero.js` header photos |
 | `js/airports.js`, `data/db-stations.json` | airports and Deutsche Bahn station numbers |
 | `server.js` | static files + API proxy (SerpApi, Xotelo, OpenStreetMap), keys stay here |
