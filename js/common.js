@@ -949,17 +949,20 @@ MULTI.viaLoop = async function(o,progress=()=>{}){
   const noneNote={itineraries:[],checked:{},note:`No direct flight ${anyLast?'':'from '+H.cityOf(o.last)+' '}${end===o.from?'back ':''}to ${endName} in these dates.`};
   // the last flight's fares per day: to the end, or (B = Anywhere) the cheapest flight from e on to any other place
   // the last stop the user typed is always asked Ryanair; one found from fares only where Ryanair has named it
-  const lastFares=async(e,from)=>{ if(!anyEnd) return MLEGS.perDay(e,end,months,o.currency,o.signal,o.noRy,[from&&from>outFrom?from:outFrom,o.latest],e!==o.last&&ry.skip(e));
-    const r=await onFrom(e,[from&&from>outFrom?from:outFrom,o.latest]);
+  const lastFares=async(e,from,to)=>{ if(!anyEnd) return MLEGS.perDay(e,end,months,o.currency,o.signal,o.noRy,[from&&from>outFrom?from:outFrom,o.latest],e!==o.last&&ry.skip(e));
+    const r=await onFrom(e,[from&&from>outFrom?from:outFrom,to||o.latest]);
     const days={}; r.filter(x=>x.dest!==o.from&&x.dest!==e).forEach(x=>{ const d=String(x.outDep).slice(0,10), c=days[d]; if(c&&c.price<=x.pp) return;
       days[d]=MLEGS.day(x); });
     return days; };
-  const homeBack={}; // last stop → end, per day
-  // fetch the last flights for the last stops in list ([stop, arrival day, cost]); the cheapest stops first, at most 40 with Anywhere
-  const backs=async list=>{ const first={}; [...list].sort((x,y)=>(x[2]||0)-(y[2]||0)).forEach(([e,d])=>{ d=String(d).slice(0,10); if(!first[e]||d<first[e]) first[e]=d; });
+  // the last flights per day: last stop → end; B = Anywhere: per last stop AND day you get there, since a city list
+  // holds only the cheapest day per place in the days asked: one long window for two arrivals loses the later one's flight
+  const homeBack={}, hbKey=(e,d)=>anyEnd?e+'|'+String(d).slice(0,10):e, backOf=(e,d)=>homeBack[hbKey(e,d)]||{};
+  // fetch them for list ([stop, arrival day, cost]); the cheapest first, at most 40 with Anywhere
+  const backs=async list=>{ const first={}; [...list].sort((x,y)=>(x[2]||0)-(y[2]||0)).forEach(([e,d])=>{ d=String(d).slice(0,10); const k=hbKey(e,d); if(!first[k]||d<first[k].d) first[k]={e,d}; });
     progress(`Checking flights to ${endName}…`);
-    const es=Object.keys(first).filter(e=>!homeBack[e]).slice(0,anyLast?40:Infinity);
-    await pool(es,6,async e=>{ homeBack[e]=await lastFares(e,H.fmt(H.add(H.parse(first[e]),minN))); },o.signal); };
+    const ks=Object.keys(first).filter(k=>!homeBack[k]).slice(0,anyLast||anyEnd?40:Infinity);
+    await pool(ks,6,async k=>{ const {e,d}=first[k], w=anyEnd&&win(H.parse(d));
+      homeBack[k]=anyEnd?(w?await lastFares(e,w[0],w[1]):{}):await lastFares(e,H.fmt(H.add(H.parse(d),minN))); },o.signal); };
   if(fixedLast&&!anyEnd){ progress(`Checking flights from ${lastName} to ${endName}…`);
     homeBack[o.last]=await lastFares(o.last); if(!Object.keys(homeBack[o.last]).length) return noneNote; }
   else if(homeSet&&![...homeSet].some(isLast)) return noneNote;
@@ -973,7 +976,7 @@ MULTI.viaLoop = async function(o,progress=()=>{}){
     const hops=(await MULTI.onward(As,winOf,onFrom,o.signal)).map(({a,opts})=>({a,opts:top(opts.filter(x=>x.dest!==a.dest&&isLast(x.dest)),5)}));
     await backs(hops.flatMap(({a,opts})=>opts.map(x=>[x.dest,x.outDep,a.pp+x.pp])));
     hops.forEach(({a,opts})=>opts.forEach(x=>{
-      const d2=H.parse(x.outDep.slice(0,10)), h=H.homeFare(homeBack[x.dest]||{},d2,minN,maxN,o.latest); if(!h) return;
+      const d2=H.parse(x.outDep.slice(0,10)), h=H.homeFare(backOf(x.dest,x.outDep),d2,minN,maxN,o.latest); if(!h) return;
       res.push({legs:[leg(a),leg(x),legP(x.dest,end,h)],stops:[a.destCity,x.destCity],
         nights:[H.diff(H.parse(a.outDep.slice(0,10)),d2),H.diff(d2,H.parse(h.day))],total:a.pp+x.pp+h.price,cur:a.cur,start:a.outDep.slice(0,10),end:h.day});
     }));
@@ -991,24 +994,28 @@ MULTI.viaLoop = async function(o,progress=()=>{}){
     const reach={}, ryOf={}; await pool(Bs,6,async b=>{ const r=await onFrom(b,[outFrom,o.latest]);
       ryOf[b]=r.ryFailed?null:(r.ryDests||new Set());                   // where Ryanair flies from b (null: not known)
       const m=new Map(); r.filter(x=>isLast(x.dest)).forEach(x=>{ const c=m.get(x.dest); if(!c||x.pp<c.pp) m.set(x.dest,x); });
-      reach[b]=top([...m.values()],3).map(x=>x.dest); },o.signal);
-    const pairs=Bs.flatMap(b=>(reach[b]||[]).map(e=>[b,e])).slice(0,90);
+      reach[b]=top([...m.values()],3); },o.signal);
+    // the 120 cheapest B → last stop pairs (every B's 3 with Anywhere: 40 × 3), plus those of a city you must visit
+    const pairs=Bs.flatMap(b=>(reach[b]||[]).map(x=>({b,e:x.dest,s:bBest.get(b)+x.pp}))).sort((x,y)=>x.s-y.s)
+      .filter((p,i)=>i<120||!!must&&match(p.b)).map(p=>[p.b,p.e]), pairOk=new Set(pairs.map(p=>p.join('>')));
     progress(`Reading daily prices for ${pairs.length} connections…`);
     const pd={}; await pool(pairs,6,async([b,e])=>{ pd[b+'>'+e]=await MLEGS.perDay(b,e,months,o.currency,o.signal,o.noRy,[outFrom,o.latest],!!ryOf[b]&&!ryOf[b].has(e)); },o.signal);
-    await backs(pairs.map(([b,e])=>[e,Object.keys(pd[b+'>'+e]||{}).sort()[0]||outFrom]));
-    hops.forEach(({a,opts})=>opts.forEach(b=>{
+    // the routes up to the last stop, then the last flights for the days they get there (the cheapest routes first)
+    const cand=[]; hops.forEach(({a,opts})=>opts.forEach(b=>{
       const d2=H.parse(b.outDep.slice(0,10));
-      (reach[b.dest]||[]).forEach(e=>{ if(e===a.dest) return;
-        const x=pick(pd[b.dest+'>'+e]||{},d2,o.latest); if(!x) return;
-        const d3=H.parse(x.day), h=H.homeFare(homeBack[e]||{},d3,minN,maxN,o.latest); if(!h) return;
-        res.push({legs:[leg(a),leg(b),legP(b.dest,e,x),legP(e,end,h)],stops:[a.destCity,b.destCity,H.cityOf(e)],
-          nights:[H.diff(H.parse(a.outDep.slice(0,10)),d2),H.diff(d2,d3),H.diff(d3,H.parse(h.day))],
-          total:a.pp+b.pp+x.price+h.price,cur:a.cur,start:a.outDep.slice(0,10),end:h.day});
-      });
+      (reach[b.dest]||[]).forEach(({dest:e})=>{ if(e===a.dest||!pairOk.has(b.dest+'>'+e)) return;
+        const x=pick(pd[b.dest+'>'+e]||{},d2,o.latest); if(x) cand.push({a,b,e,x,d2}); });
     }));
+    await backs(cand.map(({a,b,e,x})=>[e,x.day,a.pp+b.pp+x.price]));
+    cand.forEach(({a,b,e,x,d2})=>{
+      const d3=H.parse(x.day), h=H.homeFare(backOf(e,x.day),d3,minN,maxN,o.latest); if(!h) return;
+      res.push({legs:[leg(a),leg(b),legP(b.dest,e,x),legP(e,end,h)],stops:[a.destCity,b.destCity,H.cityOf(e)],
+        nights:[H.diff(H.parse(a.outDep.slice(0,10)),d2),H.diff(d2,d3),H.diff(d3,H.parse(h.day))],
+        total:a.pp+b.pp+x.price+h.price,cur:a.cur,start:a.outDep.slice(0,10),end:h.day});
+    });
   }
   res.sort((x,y)=>x.total-y.total);
-  return {itineraries:res,checked:{first_stops:nA,last_stops:Object.keys(homeBack).length}};
+  return {itineraries:res,checked:{first_stops:nA,last_stops:new Set(Object.keys(homeBack).map(k=>k.split('|')[0])).size}};
 };
 
 /* HOME → stop 1 → … → stop n → BACK, the stops in the user's order (o.anyOrder: in the cheapest order). Each stop: an airport, a country ("C:XX") or "ANY"

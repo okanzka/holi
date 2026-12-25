@@ -13,12 +13,14 @@ const J = x => JSON.parse(JSON.stringify(x));
 const inWin = (t, v) => { const w = v.s.itinerary.outboundDepartureDate, s = String(t).slice(0, 10); return s >= w.start.slice(0, 10) && s <= w.end.slice(0, 10); };
 const station = ids => (ids.ids[0] || '').split(':').pop();
 
-/* Kiwi answers from two tables: KC[from] = the city list, KT['A>B'] = trips; Ryanair from ryanair-fake (rows, days) */
-function world({ KC = {}, KT = {}, rows = {}, days = {} } = {}){
+/* Kiwi answers from two tables: KC[from] = the city list, KT['A>B'] = trips; Ryanair from ryanair-fake (rows, days).
+   one: the city list keeps only the cheapest flight per city in the days asked, as Kiwi's does */
+const cheapestPer = L => [...L.reduce((m, c) => { const k = c.destination.station.code, o = m.get(k); if (!o || +c.price.amount < +o.price.amount) m.set(k, c); return m; }, new Map()).values()];
+function world({ KC = {}, KT = {}, rows = {}, days = {}, one = false } = {}){
   const ry = ryanairFetch(rows, days);
   const f = kiwiFetch((name, v) => {
     const from = station(v.s.itinerary.source), to = station(v.s.itinerary.destination);
-    if (name.includes('OnePerCity')) return cities((KC[from] || []).filter(c => inWin(c.source.localTime, v)));
+    if (name.includes('OnePerCity')) { const L = (KC[from] || []).filter(c => inWin(c.source.localTime, v)); return cities(one ? cheapestPer(L) : L); }
     return its((KT[from + '>' + to] || []).filter(t => inWin(t.sector.sectorSegments[0].segment.source.localTime, v)));
   }, url => ry(url));
   f.ry = ry; return f;
@@ -349,4 +351,30 @@ test('a city reached with another airline is still asked for its Ryanair flights
   const { MULTI } = lib(f);
   const r = await MULTI.search({ from: 'NUE', stops: 2, outFrom: D(2), outTo: D(4), latest: D(14), minN: 3, maxN: 3, currency: 'EUR' });
   assert.deepStrictEqual(J(r.itineraries.map(it => it.legs.map(l => l.to + ':' + l.src).join(' '))), ['LIS:kiwi BGY:ryanair NUE:kiwi']);
+});
+
+test('? → last stop with 2 cities: all 40 second cities get their daily prices on, not just the first 30', async () => {
+  const Bs = MANY.filter(c => !['BCN', 'LIS', 'OPO', 'FAO', 'PMI'].includes(c)).slice(0, 35), B31 = Bs[30];
+  const rows = {}, KT = { [B31 + '>PMI']: [trip(3, leg(seg('VY', B31, 'PMI', D(9) + 'T09:00:00')))], 'PMI>NUE': [trip(5, leg(seg('VY', 'PMI', 'NUE', D(12) + 'T12:00:00')))] };
+  const KC = { NUE: [city('NUE', 'BCN', D(3) + 'T09:00:00', D(3) + 'T11:00:00', 10), ...['LIS', 'OPO', 'FAO', 'PMI'].map(c => city('NUE', c, D(20) + 'T09:00:00', D(20) + 'T11:00:00', 50))],
+    BCN: Bs.map((b, i) => city('BCN', b, D(6) + 'T09:00:00', D(6) + 'T11:00:00', 1 + i)) };
+  Bs.forEach(b => { KC[b] = [city(b, 'LIS', D(9) + 'T09:00:00', D(9) + 'T11:00:00', 40)]; rows[b] = [row(b, 'OPO', D(18), 5), row(b, 'FAO', D(18), 6)]; });   // three last stops each, none in time
+  KC[B31] = [city(B31, 'PMI', D(9) + 'T09:00:00', D(9) + 'T11:00:00', 3)]; rows[B31] = [];                                                                     // the 31st: Palma in time, then home
+  const { MULTI } = lib(world({ KC, KT, rows }));
+  const r = await MULTI.viaLoop({ from: 'NUE', last: 'ANY', stops: 2, outFrom: D(2), outTo: D(5), latest: D(22), minN: 3, maxN: 3, currency: 'EUR' });
+  assert.deepStrictEqual(J(r.itineraries.map(it => it.legs.map(l => l.to).join('>') + ' =' + it.total)), [`BCN>${B31}>PMI>NUE =49`], JSON.stringify(r.note || r.checked));
+});
+
+test('B = Anywhere: each day you reach the last stop asks its own days on, so an earlier arrival there does not hide the later one\'s cheapest flight', async () => {
+  const f = world({ one: true,
+    rows: { BCN: [row('BCN', 'LIS', D(8), 30)] },                                                         // Lisbon on day 8 with Ryanair ...
+    KC: { NUE: [city('NUE', 'BCN', D(5) + 'T09:00:00', D(5) + 'T11:00:00', 10)],
+      BCN: [city('BCN', 'LIS', D(12) + 'T09:00:00', D(12) + 'T11:00:00', 12)],                              // ... and on day 12 with Kiwi
+      LIS: [city('LIS', 'OPO', D(11) + 'T09:00:00', D(11) + 'T10:00:00', 5), city('LIS', 'OPO', D(15) + 'T09:00:00', D(15) + 'T10:00:00', 8)] } });
+  const { MULTI } = lib(f);
+  const r = await MULTI.viaLoop({ from: 'NUE', last: 'ANY', end: 'ANY', stops: 1, outFrom: D(2), outTo: D(6), latest: D(22), minN: 3, maxN: 7, currency: 'EUR' });
+  const day = n => D(n).slice(8);
+  assert.deepStrictEqual(J(r.itineraries.map(it => it.legs.map(l => l.to + day0(l)).join(' ') + ' =' + it.total)),
+    [`BCN${day(5)} LIS${day(12)} OPO${day(15)} =30`, `BCN${day(5)} LIS${day(8)} OPO${day(11)} =45`]);
+  function day0(l){ return String(l.dep).slice(8, 10); }
 });
