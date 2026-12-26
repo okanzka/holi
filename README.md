@@ -25,6 +25,7 @@ A personal trip planner with a holiday look. Pick a week, say how flexible you a
 - **🎟️ Things to do:** the top 10 sights of every city in your trip (Wikidata, with OpenStreetMap as a fallback), with Wikipedia and Google Maps links.
 - **✨ Travel ideas:** the 6 best round trips from your airport, one country each: in the next 30 days (2–7 nights), or inside days you choose (next 7, in 7–15, in 15–30, or your own dates up to 30 days apart). **Nights** sets the shortest stay: 2+ by default (no 1-night hops), 3+, 4+, 5+, 7+ or any.
 - **📅 Calendar:** public holidays in Bavaria and Türkiye (full days off only, Bayram dates through 2030) and your own plans and days off.
+- **🏖️ Days off:** the public holidays of any country, and of your state where they differ (Germany, Austria, Switzerland, Spain, the UK, the US…), joined with weekends into long breaks: for every number of leave days the longest break, the best value marked, +1/+2 extra days at either end, flights out the evening before, then *Find flights* with those dates or add the break to your calendar.
 - Light and dark mode, and it installs on a phone's home screen (PWA).
 
 Everything you type stays in your browser (localStorage). There are no accounts.
@@ -43,7 +44,7 @@ Everything you type stays in your browser (localStorage). There are no accounts.
 
 Cached fares (Travelpayouts/Aviasales) were removed: they were often days old and already sold out. Free sources come first everywhere: SerpApi is used for flights only when Kiwi.com or free Google Flights do not answer. Explore searches stop when fewer than 30 SerpApi searches are left in the month, so hotels keep working. **Book** on a Google Hotels place uses one search to find its offers (the same place again within an hour is free); below 10 left it opens the place on Google Hotels instead. The same search asked again while it runs costs one search, and visitors through the public link get at most 20 new Google searches an hour (`LINK_PER_HOUR` in `server.js`). The badge at the top right shows the searches used this month.
 
-Other free services, no key needed: Open-Meteo (weather, sea temperature), Transitous (train times), Wikidata and OpenStreetMap (sights, city centres), MapLibre with OpenFreeMap (maps).
+Other free services, no key needed: Nager.Date (public holidays of 200+ countries and their states), Open-Meteo (weather, sea temperature), Transitous (train times), Wikidata and OpenStreetMap (sights, city centres), MapLibre with OpenFreeMap (maps).
 
 Always confirm the final price on the booking site. Visa rules change often too, so check with the embassy before you travel.
 
@@ -87,7 +88,7 @@ It reads the same keys as `server.js`. Optional: `HOLI_CURRENCY` (default EUR), 
 
 | Path | What |
 |---|---|
-| `*.html` | one file per page: `index.html` (Flights), `bus`, `train`, `hotels`, `things`, `ideas`, `calendar`, `help` |
+| `*.html` | one file per page: `index.html` (Flights), `bus`, `train`, `hotels`, `things`, `ideas`, `calendar`, `daysoff`, `help` |
 | `css/style.css` | all styles, light and dark |
 | `js/common.js` | shared helpers: airports search, price sources (Ryanair, Kiwi.com, Google Flights, FlixBus, Transitous), multi-city, trip cost, share, add to calendar, quota badge |
 | `js/<page>.js` | the code for each page; `stays.js` stay planner, `budget.js` Anywhere trip budget, `visa.js`, `weather.js`, `hero.js` header photos |

@@ -514,7 +514,8 @@ const SHARE={
   },
 };
 /* ---------- Add to calendar: a trip as an .ics file (Apple, Outlook, Google) or a Google Calendar link ----------
-   cal = {title, events:[{kind:'flight',from,to,dep,arr,airline,flight,url} | {kind:'stay',code,city,name,ci,co,url}]}
+   cal = {title, events:[{kind:'flight',from,to,dep,arr,airline,flight,url} | {kind:'stay',code,city,name,ci,co,url} | {kind:'off',name,note,ci,co}]}
+   (off: days off work, ci to co both included, as all-day events)
    dep/arr: the airports' own local times ('2027-01-02T10:00:00'), or only a date. The text is Turkish, like the share messages. */
 const CAL = {
   /* one time zone per country, islands by where the airport is. Countries with several zones (the US, Russia…) are left out:
@@ -574,14 +575,15 @@ const CAL = {
   hm:s=>String(s).slice(11,16),
   nice:s=>H.parse(String(s).slice(0,10)).toLocaleDateString('tr-TR',{day:'numeric',month:'long'}),
   city(e){ return e.code?SHARE.city(e.code):e.city||''; },
-  title(e){ return e.kind==='stay'?`🏨 ${e.name||'Konaklama'} · ${this.city(e)}`:`✈️ ${SHARE.city(e.from)} → ${SHARE.city(e.to)}${e.flight?' · '+e.flight:''}`; },
+  title(e){ if(e.kind==='off') return '🏖️ '+(e.name||'Tatil'); return e.kind==='stay'?`🏨 ${e.name||'Konaklama'} · ${this.city(e)}`:`✈️ ${SHARE.city(e.from)} → ${SHARE.city(e.to)}${e.flight?' · '+e.flight:''}`; },
   detail(e){
+    if(e.kind==='off') return `🏖️ ${this.nice(e.ci)} – ${this.nice(e.co)} · ${e.name||'Tatil'}${e.note?'\n'+e.note:''}`;
     if(e.kind==='stay') return `🏨 ${this.nice(e.ci)} – ${this.nice(e.co)} · ${e.name?e.name+', ':''}${this.city(e)}`;
     const t=this.parts(e.dep).timed?`, ${this.hm(e.dep)}${e.arr?' → '+this.hm(e.arr):''}`:'';
     return `✈️ ${this.nice(e.dep)}${t} · ${SHARE.city(e.from)} → ${SHARE.city(e.to)}${e.flight?' · '+e.flight:''}`;
   },
   /* the whole trip, first day to last */
-  span(cal){ const d=cal.events.flatMap(e=>e.kind==='stay'?[e.ci,e.co]:[e.dep,e.arr]).filter(Boolean).map(s=>String(s).slice(0,10)).sort(); return [d[0],d[d.length-1]]; },
+  span(cal){ const d=cal.events.flatMap(e=>e.kind==='stay'||e.kind==='off'?[e.ci,e.co]:[e.dep,e.arr]).filter(Boolean).map(s=>String(s).slice(0,10)).sort(); return [d[0],d[d.length-1]]; },
   ics(cal,now=this.stamp(Date.now())){
     const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Heybe//Trip//EN','CALSCALE:GREGORIAN','METHOD:PUBLISH','X-WR-CALNAME:'+this.esc(cal.title)];
     const add=(e,start,end,summary,desc,where)=>{ L.push('BEGIN:VEVENT','UID:'+this.uid(e),'DTSTAMP:'+now,start,end,'SUMMARY:'+this.esc(summary));
@@ -591,6 +593,7 @@ const CAL = {
       L.push('END:VEVENT'); };
     const fl=cal.events.filter(e=>e.kind==='flight');
     cal.events.forEach(e=>{
+      if(e.kind==='off') return add(e,'DTSTART;VALUE=DATE:'+this.date(e.ci),'DTEND;VALUE=DATE:'+this.after(e.co),this.title(e),[e.note,'Heybe ile planlandı'].filter(Boolean).join('\n'),'');
       if(e.kind==='stay') return add(e,'DTSTART;VALUE=DATE:'+this.date(e.ci),'DTEND;VALUE=DATE:'+this.date(e.co),this.title(e),[e.url&&'Rezervasyon: '+e.url,'Heybe ile planlandı'].filter(Boolean).join('\n'),this.city(e));
       const a=AP.byCode(e.from), timed=this.parts(e.dep).timed;
       const desc=[`${SHARE.city(e.from)} (${e.from})${timed?' '+this.hm(e.dep):''} → ${SHARE.city(e.to)} (${e.to})${e.arr?' '+this.hm(e.arr):''}, yerel saatle`+(timed&&!e.arr?' (varış saati bilinmiyor)':''),
@@ -630,8 +633,8 @@ const CAL = {
     return {title,events:[...F,...S].sort((a,b)=>key(a)<key(b)?-1:key(a)>key(b)?1:0)};
   },
   fileName(cal){
-    const f=cal.events.find(e=>e.kind==='flight'), s=cal.events.find(e=>e.kind==='stay');
-    const n=f?`${f.from}-${f.to}-${String(f.dep).slice(0,10)}`:s?`${s.city}-${s.ci}`:'trip';
+    const f=cal.events.find(e=>e.kind==='flight'), s=cal.events.find(e=>e.kind==='stay'), o=cal.events.find(e=>e.kind==='off');
+    const n=f?`${f.from}-${f.to}-${String(f.dep).slice(0,10)}`:s?`${s.city}-${s.ci}`:o?`off-${o.ci}`:'trip';
     return 'heybe-'+n.replace(/[^\w-]+/g,'_')+'.ics';
   },
   /* the file: the phone or computer opens it with its calendar app */

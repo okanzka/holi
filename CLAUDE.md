@@ -6,7 +6,7 @@ Working rules: `Okan.md`. Product context: `PRODUCT.md`. Users' and developers' 
 Static HTML/CSS/vanilla JS, no build step, no npm dependencies. `server.js` (Node ≥ 18) serves the site and proxies the APIs; keys (`serpapi.key`, `*.key`) are git-ignored and never reach the browser.
 
 ## Folders
-- `*.html`: one page each (`index.html` = Flights, `bus`, `train`, `hotels`, `things`, `ideas`, `calendar`, `help`). The nav is copied into every page.
+- `*.html`: one page each (`index.html` = Flights, `bus`, `train`, `hotels`, `things`, `ideas`, `calendar`, `daysoff`, `help`). The nav is copied into every page.
 - `js/common.js`: shared helpers and price sources; `js/<page>.js`: page code; `js/stays.js`: stay planner.
 - `css/style.css`: all styles, light + dark. `icons/`: PWA icons/manifest. `background-image/`: header photos (`js/hero.js`).
 - `server.js`: static files + `/flights/live`, `/flights/explore`, `/hotels/*`, `/geo/city`, `/serpapi/usage`. `stats.js`: visit counter (`visits/`, git-ignored).

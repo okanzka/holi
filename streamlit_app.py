@@ -14,7 +14,7 @@ from pathlib import Path
 import streamlit as st
 
 ROOT = Path(__file__).parent
-PAGES = ["index.html", "bus.html", "train.html", "hotels.html", "things.html", "ideas.html", "calendar.html", "help.html"]
+PAGES = ["index.html", "bus.html", "train.html", "hotels.html", "things.html", "ideas.html", "calendar.html", "daysoff.html", "help.html"]
 NAV_RE = re.compile(r"""location\.href\s*=\s*(['"])([a-z]+\.html[^'"]*)\1""")
 
 # runs first inside every page: route clicks on local *.html links through the shell

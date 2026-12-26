@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 LIVE = '--live' in sys.argv
 WIDTHS = {'desktop': 1280, 'tablet': 820, 'phone': 390}
 TABS = ['rt', 'ow', 'mc', 'via', 'open', 'meet', 'legs', 'route']
-PAGES = ['index.html', 'bus.html', 'train.html', 'hotels.html', 'things.html', 'calendar.html', 'ideas.html', 'help.html']
+PAGES = ['index.html', 'bus.html', 'train.html', 'hotels.html', 'things.html', 'calendar.html', 'daysoff.html', 'ideas.html', 'help.html']
 results = []
 sys.stdout.reconfigure(encoding='utf-8')   # Windows console: names with ✕, → and — would crash the run
 
@@ -473,15 +473,66 @@ def nav_fits(browser, base):
     js = """() => { const n = document.querySelector('nav.nav'), u = n.querySelector('ul').getBoundingClientRect();
       return [...n.querySelectorAll('a.link, .theme-btn')].filter(a => { const r = a.getBoundingClientRect();
         return r.right > Math.min(innerWidth, a.closest('ul') ? u.right : innerWidth) + 1 || r.left < -1; }).map(a => a.getAttribute('href') || 'theme'); }"""
-    for w in (320, 360, 390, 412, 430, 480, 561, 740, 820, 900, 1280):
+    for w in (320, 360, 390, 412, 430, 480, 561, 740, 820, 900, 1040, 1041, 1280):
         ctx, page = new_page(browser, base, w)
-        for pg in ('index.html', 'help.html', 'things.html'):
+        for pg in ('index.html', 'help.html', 'things.html', 'daysoff.html'):
             page.goto(f'{base}/{pg}')
             page.wait_for_selector('nav.nav .theme-btn')
             cut = page.evaluate(js)
             check(f'menu on {pg} @ {w}px: every page and the theme button on screen', not cut, cut)
         ctx.close()
 
+
+# 🏖️ Days off: holidays of a country and state (Nager answers from a fixture), joined with weekends into long breaks
+def days_off(browser, base):
+    def nager(route):
+        u = route.request.url
+        if u.endswith('/AvailableCountries'):
+            return route.fulfill(json=[{'countryCode': 'DE', 'name': 'Germany'}, {'countryCode': 'FR', 'name': 'France'}])
+        y = u.rstrip('/').split('/')[-2]
+        rows = [(f'{y}-01-01', "New Year's Day", None), (f'{y}-01-06', 'Epiphany', ['DE-BW', 'DE-BY', 'DE-ST']), (f'{y}-05-01', 'Labour Day', None),
+                (f'{y}-10-03', 'German Unity Day', None), (f'{y}-10-31', 'Reformation Day', ['DE-BB', 'DE-SN']), (f'{y}-12-25', 'Christmas Day', None), (f'{y}-12-26', "St. Stephen's Day", None)]
+        route.fulfill(json=[{'date': d, 'name': n, 'localName': n, 'types': ['Public'], 'counties': c, 'global': c is None} for d, n, c in rows])
+    for wn, w in {'phone': 390, 'small phone': 320, 'desktop': 1280}.items():
+        ctx, page = new_page(browser, base, w)
+        page.route('https://date.nager.at/**', nager)
+        page.goto(f'{base}/daysoff.html')
+        page.wait_for_selector('.do-card')
+        check(f'days off @ {wn}: long breaks listed, Bavaria picked first', page.locator('.do-card').count() > 0 and page.eval_on_selector('#doRegion', 'e => e.value') == 'BY')
+        check(f'days off @ {wn}: no sideways scroll', not page.evaluate(SIDEWAYS))
+        epi = lambda: page.locator('#doHols li', has_text='Epiphany').count()
+        has_epi = epi()
+        page.select_option('#doRegion', 'BE')
+        check(f'days off @ {wn}: another state, its own days (Berlin: no Epiphany)', has_epi >= 1 and epi() == 0, f'{has_epi} -> {epi()}')
+        page.select_option('#doRegion', 'BY')
+        first = lambda: page.locator('.do-opt').first.locator('.do-head b').inner_text()
+        d0 = int(first().split()[0])
+        page.click('#doBefore .chip[data-v="1"]')
+        check(f'days off @ {wn}: +1 day before makes the breaks longer', int(first().split()[0]) > d0, f'{d0} -> {first()}')
+        page.click('#doBefore .chip[data-v="0"]')
+        href = page.locator('.do-opt a.btn').first.get_attribute('href') or ''
+        check(f"days off @ {wn}: Find flights opens Flights with the break's dates", href.startswith('index.html?start=') and '&end=' in href and 'trip=rt' in href, href)
+        b = page.locator('.do-opt [data-share]').first
+        b.scroll_into_view_if_needed(); b.click()
+        pop = page.locator('.share-pop')
+        with page.expect_download(timeout=10000) as dl:
+            pop.locator('[data-k="ics"]').click()
+        body = open(dl.value.path(), encoding='utf-8').read()
+        check(f'days off @ {wn}: the break goes to the calendar as an all-day event', body.count('BEGIN:VEVENT') == 1 and 'DTSTART;VALUE=DATE:' in body and dl.value.suggested_filename.startswith('heybe-off-'), dl.value.suggested_filename)
+        n0 = page.locator('#doHols input:not(:checked)').count()
+        page.locator('#doHols input[type=checkbox]').first.click()
+        check(f'days off @ {wn}: a holiday can be unticked', page.locator('#doHols input:not(:checked)').count() == n0 + 1)
+        page.locator('#doHols input[type=checkbox]').first.click()
+        page.select_option('#doCountry', 'FR')
+        page.wait_for_selector('.do-card')
+        check(f'days off @ {wn}: a country without states asks for none', page.locator('#doRegionBox').is_hidden())
+        check(f'days off @ {wn}: no script errors', not page.errors, page.errors[:2])
+        ctx.close()
+    ctx, page = new_page(browser, base, 390)   # no connection: a message and a retry button, no script error
+    page.goto(f'{base}/daysoff.html')
+    page.wait_for_selector('#doRetry')
+    check('days off without a connection: says so, with Try again', 'Could not load' in page.inner_text('#doList') and not page.errors, page.errors[:2])
+    ctx.close()
 
 # Bugs found by the 20-user test (Dec 2026)
 def users_found(browser, base):
@@ -753,6 +804,7 @@ def main():
             place_window(browser, base)
             stale_tabs(browser, base)
             saved_prices(browser, base)
+            days_off(browser, base)
             if LIVE:
                 live_searches(browser, base)
             browser.close()

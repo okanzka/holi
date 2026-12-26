@@ -818,14 +818,18 @@ html:not([data-theme="dark"]) .hero.photo{--fade:150px;
 .hero.small.photo{min-height:480px;padding-top:144px;box-sizing:border-box}
 @media (max-width:560px){.hero.small.photo{min-height:440px;padding-top:104px}}   /* phone: the trip card shows on the first screen */
 @media (max-width:380px){
-  .nav ul a.link span{display:none}.nav ul a.link,.nav ul a.link:not(.active){padding:6px 3px}   /* 320px phones: all eight pages and the theme button fit */
+  .nav ul a.link span{display:none}.nav ul a.link,.nav ul a.link:not(.active){padding:6px 2.5px}   /* 320px phones: all nine pages and the theme button fit */
+  .nav .wrap{padding:0 12px;gap:6px}
   .card{padding:20px 16px}
   input,select,textarea{padding-left:11px;padding-right:11px}   /* "NUE — Nuremberg, Germany" fits */
 }
+@media (max-width:340px){.nav ul a.link,.nav ul a.link:not(.active){padding:6px 2px}.logo{font-size:1.05rem}}   /* 320px phones inside the Streamlit app (312px wide) */
 @media (min-width:381px) and (max-width:560px){
-  .nav ul a.link span{display:none}.nav ul a.link,.nav ul a.link:not(.active){padding:6px 7px}   /* 390–560px phones: the current page's label pushed How to use and the theme button off screen */
+  .nav ul a.link span{display:none}.nav ul a.link,.nav ul a.link:not(.active){padding:6px 5px}   /* 390–560px phones: the current page's label pushed How to use and the theme button off screen */
 }
-@media (min-width:561px) and (max-width:900px){.nav ul a.link:not(.active) span{display:none}.nav ul a.link:not(.active){padding:7px 8px}}   /* tablets, phones sideways: eight labels do not fit */
+@media (min-width:561px) and (max-width:1040px){.nav ul a.link:not(.active) span{display:none}.nav ul a.link:not(.active){padding:7px 8px}}   /* tablets, phones sideways, small laptops: nine labels do not fit */
+@media (min-width:901px){.nav a.link{white-space:nowrap}}   /* a label never breaks onto a second line */
+@media (min-width:1041px) and (max-width:1320px){.nav .wrap{gap:12px}.nav a.link{padding:7px 9px}}   /* nine labels in one line */
 @media (min-width:561px) and (max-width:640px){.nav ul a.link span{display:none}}   /* "Things to do" still pushes the theme button off here */
 /* phone turned sideways: a short hero so the trip card starts on the first screen */
 @media (max-height:500px) and (orientation:landscape){
