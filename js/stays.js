@@ -21,7 +21,7 @@ const STAYS = {
     }
     return out;
   },
-  city(code,ci,co){ const a=AP.byCode(code); return {code,city:a?(a.city||a.name):code,cc:a?a.cc:'',ci,co,nights:H.diff(H.parse(ci),H.parse(co))}; },
+  city(code,ci,co,name){ const a=AP.byCode(code); return {code,city:a?(a.city||a.name):(name||code),cc:a?a.cc:'',ci,co,nights:H.diff(H.parse(ci),H.parse(co))}; },
 
   /* the plan for a calendar: its flights (at their own times when the plan has them: time/arr, rtime/rarr for the way back) and its stays */
   cal(P){
@@ -43,14 +43,17 @@ const STAYS = {
   },
 
   /* save the plan and open the hotels page; `flights` = [{from,to,dep,ret?,url,time?,arr?,rtime?,rarr?}] to book with the stays
-     (time/arr: the flight's local times, for the calendar) */
-  start({cities,flightPP,cur,label,flights}){
-    if(!cities||!cities.length){ H.toast('No nights to book on this trip'); return; }
-    const t=H.trip(), old=this.plan();
+     (time/arr: the flight's local times, for the calendar). `party` {adults,children}: who sleeps there, when not the trip's travellers (Meet up) */
+  start({cities,flightPP,cur,label,flights,party}){
+    cities=(cities||[]).filter(c=>c&&c.nights>0);
+    if(!cities.length){ H.toast('No nights to book on this trip'); return; }
+    const t=H.trip(), old=this.plan(), who=party||{adults:t.adults||1,children:t.children||0};
     // 🏨 on the same trip again (back from Flights): the stays chosen and the "Booked" marks stay
     const same=!!old&&old.cities.length===cities.length&&old.cities.every((c,i)=>c.code===cities[i].code&&c.ci===cities[i].ci&&c.co===cities[i].co);
+    // one city: the Hotels search above the planner gets the same place and nights
+    if(cities.length===1) H.setTrip({city:cities[0].city,chosen:{ci:cities[0].ci,co:cities[0].co}});
     this.save({cities,flightPP:flightPP||null,cur:cur||t.currency,label:label||cities.map(c=>c.city).join(' → '),flights:flights||[],booked:same&&old.booked||{},
-      adults:t.adults||1,children:t.children||0,picks:same?old.picks:[],step:same&&old.step||0,kind:same&&old.kind||'both',created:Date.now()});
+      adults:who.adults||1,children:who.children||0,picks:same?old.picks:[],step:same&&old.step||0,kind:same&&old.kind||'both',created:Date.now()});
     location.href='hotels.html#stays';
   },
 

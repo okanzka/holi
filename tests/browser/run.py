@@ -646,6 +646,67 @@ def users_found(browser, base):
     ctx.close()
 
 
+# 🏨 on every kind of Flights result opens the stay planner on Hotels with that option's place, nights and travellers.
+# The sources are stand-ins and the server's paid routes are blocked: no SerpApi search is spent
+STAY_MOCK = r"""() => {
+  const day = n => H.fmt(H.add(new Date(), n)), at = (d, h) => d + 'T' + h + ':00', next = d => H.fmt(H.add(H.parse(d), 1));
+  // every day a night flight: it lands the next day, so the stay starts then
+  FARES.perDay = async () => { const o = {}; for (let n = 1; n < 120; n++) { const d = day(n); o[d] = { price: 20 + n % 5, cur: 'EUR', dep: at(d, '22:00'), arr: at(next(d), '00:30'), src: 'ryanair' }; } return o; };
+  const f = (from, to, d) => ({ from, to, day: d, dep: at(d, '09:00'), arr: at(d, '11:00'), price: 45, cur: 'EUR', src: 'ryanair' });
+  LEGS.search = async () => ({ packages: [{ label: 'Cheapest', flights: [f('NUE', 'BCN', day(30)), f('BCN', 'NUE', day(34))], total: 90, cur: 'EUR' }], missing: [] });
+  const v = d => ({ day: d, dep: at(d, '09:00'), arr: at(d, '11:00'), price: 50, cur: 'EUR', src: 'ryanair' });
+  MEET.search = async () => ({ checked: 1, results: [{ dest: 'BCN', a: { out: v(day(30)), back: v(day(34)) }, b: { out: v(day(31)), back: v(day(35)) },
+    gapOut: 1, gapBack: 1, gap: 2, together: 3, total: 200, cur: 'EUR' }] });
+  const deal = { origin: 'NUE', dest: 'PMI', destCity: 'Palma', country: 'Spain', outDep: at(day(30), '08:00'), outArr: at(day(30), '10:00'),
+    inDep: at(day(34), '11:00'), inArr: at(day(34), '13:00'), pp: 60, cur: 'EUR', outFlight: 'FR1', inFlight: 'FR2' };
+  RYANAIR.roundTrips = async ({ from }) => from === 'NUE' ? [deal] : [];
+  KIWI.anywhere = async () => [];
+  EXPLORE.available = async () => false;
+}"""
+
+
+def stays_everywhere(browser, base):
+    day = lambda n: (datetime.date.today() + datetime.timedelta(days=n)).isoformat()
+    plan = lambda page: page.evaluate("JSON.parse(localStorage.getItem('heybe.stayPlan'))")
+    paid = ('/flights/', '/hotels/', '/tp/', '/serpapi/', '/geo/')
+    trip = {'from': 'NUE', 'to': 'PMI', 'start': day(30), 'end': day(34), 'adults': 2, 'children': 0, 'currency': 'EUR', 'flex': 0, 'nearby': False}
+    cases = [  # tab, extra trip fields, button, what the plan must hold
+        ('rt', {}, '#picks [data-stay]', lambda P: P['cities'][0]['code'] == 'PMI' and P['cities'][0]['ci'] == day(31) and P['cities'][0]['co'] == day(34) and P['flights'][0]['ret'] == day(34)),
+        ('rt', {}, '#calStays', lambda P: P['cities'][0]['ci'] == day(31) and P['cities'][0]['co'] == day(34) and len(P['flights']) in (1, 2)),
+        ('ow', {}, '#picks [data-stay]', lambda P: P['cities'][0]['ci'] == day(31) and P['cities'][0]['nights'] == 4 and not P['flights'][0]['ret']),
+        ('ow', {}, '#calStays', lambda P: P['cities'][0]['ci'] == day(31) and P['cities'][0]['nights'] == 4 and len(P['flights']) == 1),
+        ('rt', {'to': 'ANY'}, '#anyPicks [data-hotel]', lambda P: P['cities'][0]['code'] == 'PMI' and P['cities'][0]['ci'] == day(30) and P['cities'][0]['co'] == day(34)),
+        ('legs', {'legs': [{'from': 'NUE', 'to': 'BCN'}, {'from': 'BCN', 'to': 'NUE'}]}, '#legsPicks [data-legstay]',
+            lambda P: [(c['code'], c['ci'], c['co']) for c in P['cities']] == [('BCN', day(30), day(34))] and len(P['flights']) == 2 and P['flightPP'] == 90),
+        ('meet', {'to': 'ANY', 'meetFrom': 'STN'}, '#meetPicks [data-meetstay]',
+            lambda P: [(c['code'], c['ci'], c['co']) for c in P['cities']] == [('BCN', day(30), day(35))] and P['adults'] == 2 and P['flightPP'] == 100 and len(P['flights']) == 4),
+        ('meet', {'to': 'ANY', 'meetFrom': 'STN'}, '#meetList [data-meetstay]', lambda P: P['cities'][0]['code'] == 'BCN' and P['adults'] == 2),
+    ]
+    for wn in ('desktop', 'phone'):
+        for tab, extra, btn, ok in cases:
+            ctx, page = new_page(browser, base, WIDTHS[wn], [['heybe.trip', {**trip, 'tripType': tab, **extra}]])
+            page.route('**/*', lambda r: r.abort() if any(x in r.request.url for x in paid) else r.fallback())
+            page.goto(base + '/index.html')
+            page.wait_for_selector('#f button[type=submit]')
+            page.evaluate(STAY_MOCK)
+            page.click('#f button[type=submit]')
+            name = f'🏨 {tab} {btn.split()[0]} @ {wn}'
+            try:
+                page.wait_for_selector(btn, timeout=8000)
+                b = page.locator(btn).first
+                b.scroll_into_view_if_needed()
+                box = b.bounding_box()
+                check(name + ': the button is inside the screen', box and box['x'] >= 0 and box['x'] + box['width'] <= WIDTHS[wn] + 1, box)
+                b.click()
+                page.wait_for_url('**/hotels.html#stays', timeout=8000)
+                P = plan(page)
+                check(name + ': opens the stay planner with its place and nights', bool(P) and ok(P), json.dumps(P)[:300])
+            except Exception as e:
+                check(name + ': opens the stay planner', False, str(e).split('\n')[0])
+            check(name + ': no script errors', not page.errors, page.errors[:2])
+            ctx.close()
+
+
 # a tab left open (phone, home-screen app) must not show old prices as live: coming back after a while searches again
 def stale_tabs(browser, base):
     day = "n => H.fmt(H.add(new Date(), n))"
@@ -805,6 +866,7 @@ def main():
             stale_tabs(browser, base)
             saved_prices(browser, base)
             days_off(browser, base)
+            stays_everywhere(browser, base)
             if LIVE:
                 live_searches(browser, base)
             browser.close()
