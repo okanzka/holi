@@ -842,6 +842,52 @@ def place_window(browser, base):
         ctx.close()
 
 
+# what the "no sideways scroll" checks cannot see: the page clips its overflow, so a card can be cut off without scrolling
+CUT_OFF = r"""() => [...document.querySelectorAll('main .card, main .card button, main .card input, main .card select')]
+  .filter(e => { const r = e.getBoundingClientRect(); if (!e.checkVisibility() || r.width < 2) return false;
+    for (let p = e.parentElement; p && !p.matches('main'); p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowX)) return false;
+    return r.right > innerWidth + 1 || r.left < -1; }).map(e => e.id || e.className).slice(0, 5)"""
+
+# text on a plain background reads at 4.5:1 or more: muted text, price badges, the chosen day
+CONTRAST = r"""() => { const box = document.createElement('div'); document.querySelector('main').append(box);
+  box.innerHTML = '<div class="empty">muted</div><table class="matrix"><tr><th class="want" style="background:var(--sand)">wanted day</th></tr></table><div class="st-chip ok"><span class="n">1</span></div>'
+    + '<div class="mc-leg"><span class="n">1</span></div><div class="day sel">day</div><div class="day sel low">low day</div>'
+    + ['great', 'good', 'fair', 'pricey'].map(k => `<div class="pick"><span class="badge b-${k}">${k}</span></div>`).join('');
+  const rgb = c => c.match(/[\d.]+/g).slice(0, 3).map(Number);
+  const L = c => { const f = rgb(c).map(x => x / 255).map(x => x <= .03928 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4); return .2126 * f[0] + .7152 * f[1] + .0722 * f[2]; };
+  const low = [...box.querySelectorAll('.empty, .want, .n, .day, .badge')].map(e => { const s = getComputedStyle(e), [x, y] = [L(s.color), L(s.backgroundColor)].sort((p, q) => q - p);
+    return [e.className + ' ' + e.textContent, +((x + .05) / (y + .05)).toFixed(2)]; }).filter(x => x[1] < 4.5);
+  box.remove(); return low; }"""
+
+NO_LABEL = """() => [...document.querySelectorAll('main input, main select, main textarea')].filter(e => e.checkVisibility()
+  && !(e.labels && e.labels.length) && !e.getAttribute('aria-label') && !e.getAttribute('aria-labelledby') && !e.title).map(e => e.id || e.name)"""
+
+
+def ui_basics(browser, base):
+    for w in (312, 320, 390):   # 312: a 320px phone inside the Streamlit app
+        ctx, page = new_page(browser, base, w, height=640)
+        for pg in PAGES:
+            page.goto(f'{base}/{pg}')
+            page.wait_for_timeout(300)
+            cut = page.evaluate(CUT_OFF)
+            check(f'{pg} @ {w}: no card or button cut off at the edge', not cut, cut)
+            if w == 390:
+                bare = page.evaluate(NO_LABEL)
+                check(f'{pg}: every field has a name for screen readers', not bare, bare)
+        page.goto(f'{base}/calendar.html')
+        short = page.evaluate("""() => { const h = document.querySelector('#hcTitle'); h.textContent = 'September 2026'; return h.scrollWidth - h.clientWidth; }""")
+        check(f'calendar.html @ {w}: the month name is shown in full', short <= 1, f'{short}px cut off')
+        ctx.close()
+    for theme in ('light', 'dark'):
+        ctx, page = new_page(browser, base, WIDTHS['desktop'])
+        page.add_init_script(f"localStorage.setItem('heybe.theme', '{theme}')")
+        page.goto(f'{base}/help.html')
+        page.add_style_tag(content='*{transition:none!important;animation:none!important}')
+        low = page.evaluate(CONTRAST)
+        check(f'{theme} theme: muted text and coloured badges are readable (4.5:1)', not low, low)
+        ctx.close()
+
+
 def main():
     proc, base = start_server()
     try:
@@ -852,6 +898,7 @@ def main():
             search_button_end(browser, base)
             trip_cost(browser, base)
             small_screens(browser, base)
+            ui_basics(browser, base)
             broken_storage(browser, base)
             party_words(browser, base)
             dropdowns(browser, base)

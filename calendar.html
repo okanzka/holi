@@ -43,6 +43,7 @@
   .hc-off input{width:18px;height:18px;margin:0;accent-color:var(--ocean)}
   #hcDayHol .hc-x{margin-left:4px}
   html[data-theme="dark"] .hc-tag.de{background:#5b6b80}
+  html[data-theme="dark"] .hc-day.today .n{background:#c8102e}
   .hc-day{position:relative}
   .hc-tags{position:absolute;top:6px;right:6px;display:flex;gap:3px}
   .hc-ul{list-style:none;margin:0 0 14px;padding:0;display:grid;gap:8px}
@@ -58,7 +59,9 @@
   #hcList li.past{opacity:.5}
   .hc-go{border:0;background:none;padding:0;font:inherit;font-weight:600;color:var(--link);cursor:pointer;text-align:left}
   #hcAdd .btn{align-self:stretch}
-  @media (max-width:900px){.hc-layout{grid-template-columns:1fr}}
+  @media (pointer:coarse),(max-width:560px){.hc-go{padding:8px 0;margin:-4px 0}.hc-x{padding:8px 10px}}
+  @media (max-width:360px){.hc-bar{flex-wrap:wrap}.hc-bar h2{flex:1 0 100%}}
+  @media (max-width:900px){.hc-layout{grid-template-columns:minmax(0,1fr)}}
   @media (max-width:560px){
     .hc-grid{gap:2px}
     .hc-bar h2{font-size:1.15rem}
@@ -69,6 +72,10 @@
     .hc-day:not(.hol):has(.hc-p)::before{left:4px}
     .hc-tags{top:auto;bottom:3px;right:3px;gap:2px}
     .hc-tags .hc-tag{font-size:.55rem;padding:0 3px}
+    .hc-tags{flex-direction:column;align-items:flex-end}   /* two countries off: one tag above the other, both readable */
+    .hc-day.hol:has(.hc-tags .hc-tag)::after{display:none}   /* the tag already marks the day */
+    .hc-day:has(.hc-p)::before{left:4px}
+    .hc-day.today .n{padding:0 5px}
   }
 </style>
 </head>
